@@ -1,0 +1,17 @@
+; Original unlit colored geometry diagnostic.
+.fvec transform[4]
+.constf unit(0.0, 1.0, 0.0, 0.0)
+.out outpos position
+.out outclr color
+.in inpos v0
+.in incol v1
+.proc main
+    mov r0.xyz, inpos
+    mov r0.w, unit.yyyy
+    dp4 outpos.x, transform[0], r0
+    dp4 outpos.y, transform[1], r0
+    dp4 outpos.z, transform[2], r0
+    dp4 outpos.w, transform[3], r0
+    mov outclr, incol
+    end
+.end

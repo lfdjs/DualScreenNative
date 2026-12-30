@@ -57,3 +57,20 @@ jobs:
           ctest --test-dir build-runtime --output-on-failure
       - name: Recompile and execute original ARM fixtures
         run: python -m tools.smoke_3ds --recompiler upstream/3dsrecomp/target/release/3dsrecomp --runtime build-runtime/dsn_runtime3ds_probe --process-runner build-runtime/dsn_run3ds
+  homebrew-3ds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build original dual-screen 3DSX
+        run: |
+          make -C homebrew/probe3ds
+          python3 tools/backend3ds.py inspect homebrew/probe3ds/dsn_probe.3dsx
+      - name: Upload original homebrew
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsn-probe-3dsx
+          path: homebrew/probe3ds/dsn_probe.3dsx
+          if-no-files-found: error

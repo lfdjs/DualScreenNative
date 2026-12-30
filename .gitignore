@@ -30,3 +30,6 @@ __pycache__/
 *.pyc
 /.venv/
 /upstream/
+/homebrew/probe3ds/build/
+/homebrew/probe3ds/*.elf
+/homebrew/probe3ds/*.smdh

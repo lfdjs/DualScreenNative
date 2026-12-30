@@ -60,7 +60,7 @@ data, code or executables. The adapter accepts `.3dsx` for homebrew but does
 not validate its code. Linux support is gated by OS, not a verified
 architecture/GPU compatibility list.
 
-## Standalone image inspection (0.4.1-dev)
+## Standalone image inspection (0.4.2-dev)
 
 ```sh
 python3 tools/backend3ds.py inspect /path/to/local-image.3ds
@@ -68,6 +68,8 @@ python3 tools/backend3ds.py inspect /path/to/local-image.3ds
 
 No provider, upstream checkout, keys or compiler are required. The command reads
 only the container and first executable NCCH headers (or the 3DSX header).
+For CIA, it also reads the TMD and distinguishes outer content encryption
+from the inner NCCH NoCrypto flag.
 For NCCH/NCSD, it validates standard 512-byte media units and bounded content
 sizes, then reports the program ID, NCCH offset, flags and NoCrypto status.
 `plaintext_flag_set` only means the header declares plaintext; it does not
@@ -77,12 +79,29 @@ successful diagnostic command with `ready_for_attempt: false`, not a successful
 build. Unsupported formats or malformed headers produce an error.
 
 The `plan` output includes `input_inspection` and `ready_for_attempt`.
-For encrypted NCCH inputs, `build` and `run` now stop before hashing the
+For encrypted CIA or NCCH inputs, `build` and `run` now stop before hashing the
 file or executing an upstream process. This deliberate plaintext-only adapter
 policy does not pass key material or enable upstream automatic decryption.
 Use an authorized local plaintext backup. No files are modified or uploaded.
 See the [NCCH format](https://3dbrew.org/wiki/NCCH) for the NoCrypto bit and
 [NCSD format](https://3dbrew.org/wiki/NCSD) for partition metadata.
+
+## CIA support (Linux, experimental)
+
+```sh
+python3 tools/backend3ds.py inspect ~/local/authorized-backup.cia
+python3 tools/backend3ds.py build ~/local/authorized-backup.cia --provider nathsou --checkout ~/dev/3dsrecomp
+python3 tools/backend3ds.py run ~/local/authorized-backup.cia --provider nathsou --checkout ~/dev/3dsrecomp
+```
+
+Only the pinned Linux backend currently routes CIA. Both encryption layers
+must indicate plaintext and the first TMD content must be program index 0.
+For encrypted outer content, `ncch_flags` is null because the inner header
+cannot be read directly. No keys, installation, DLC/update merging, ticket
+authentication, or signature/content hash verification are implemented.
+Header inspection and dispatch are tested with original synthetic packages;
+commercial CIA execution has not been verified. See
+[CIA](https://3dbrew.org/wiki/CIA) and [TMD](https://3dbrew.org/wiki/Title_metadata).
 
 ## Common behavior and limitations
 

@@ -29,6 +29,31 @@ def fixture(path, ncsd=False, encrypted=False):
     return path
 
 
+def cia_fixture(path, outer_encrypted=False, inner_encrypted=False, index=0):
+    # Original header-only test fixture, not an installable CIA.
+    header, ticket, tmd = 0x2020, 0x140 + 0x164, 0x140 + 0x9C4 + 0x30
+    align = lambda n: (n + 63) & ~63
+    tik_off = align(header)
+    tmd_off = tik_off + align(ticket)
+    content_off = tmd_off + align(tmd)
+    raw = bytearray(content_off + 512)
+    struct.pack_into("<IHHIIIIQ", raw, 0, header, 0, 0, 0, ticket, tmd, 0, 512)
+    raw[0x20] = 0x80
+    struct.pack_into(">I", raw, tik_off, 0x10004)
+    struct.pack_into(">I", raw, tmd_off, 0x10004)
+    body = tmd_off + 0x140
+    struct.pack_into(">Q", raw, body+0x4C, 0x00040000D5000001)
+    struct.pack_into(">H", raw, body+0x9E, 1)
+    struct.pack_into(">IHHQ", raw, body+0x9C4, 1, index, int(outer_encrypted), 512)
+    if not outer_encrypted:
+        raw[content_off+0x100:content_off+0x104] = b"NCCH"
+        struct.pack_into("<I", raw, content_off+0x104, 1)
+        struct.pack_into("<Q", raw, content_off+0x118, 0x00040000D5000001)
+        raw[content_off+0x18F] = 0 if inner_encrypted else 4
+    path.write_bytes(raw)
+    return path
+
+
 class BackendTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="dsn test ")
@@ -49,6 +74,60 @@ class BackendTests(unittest.TestCase):
     def plan(self, host="Linux"):
         with patch.object(b, "checkout_revision", side_effect=lambda checkout, expected: expected):
             return b.make_plan(self.args, host)
+
+    def test_cia_plaintext(self):
+        path = cia_fixture(self.root/"original fixture.cia")
+        report = b.inspect_image(path)
+        self.assertEqual(report["input_format"], "CIA")
+        self.assertFalse(report["cia_content_encrypted"])
+        self.assertEqual(report["cia_title_id"], "00040000D5000001")
+        self.assertEqual(report["ncch_flags"], "0x04")
+        self.assertTrue(report["ready_for_attempt"])
+        self.args.image = str(path)
+        self.assertEqual(self.plan()["command"][2], str(path))
+
+    def test_cia_outer_encryption(self):
+        path = cia_fixture(self.root/"fixture.cia", outer_encrypted=True)
+        report = b.inspect_image(path)
+        self.assertTrue(report["cia_content_encrypted"])
+        self.assertIsNone(report["ncch_flags"])
+        self.assertFalse(report["ready_for_attempt"])
+        self.args.image = str(path)
+        self.args.operation = "build"
+        with patch.object(b, "digest_file") as digest:
+            with self.assertRaisesRegex(b.BackendError, "CIA program content marked encrypted"):
+                self.plan()
+            digest.assert_not_called()
+
+    def test_cia_inner_encryption(self):
+        path = cia_fixture(self.root/"fixture.cia", inner_encrypted=True)
+        report = b.inspect_image(path)
+        self.assertFalse(report["cia_content_encrypted"])
+        self.assertEqual(report["encryption"], "encrypted")
+        with self.assertRaisesRegex(b.BackendError, "NCCH marked encrypted"):
+            b.require_plaintext(report)
+
+    def test_cia_provider_gate(self):
+        with self.assertRaisesRegex(b.BackendError, "only to nathsou"):
+            b.inspect_image(cia_fixture(self.root/"fixture.cia"), "ctrnative")
+
+    def test_cia_missing_program(self):
+        path = cia_fixture(self.root/"fixture.cia", index=1)
+        with self.assertRaisesRegex(b.BackendError, "not program index"):
+            b.inspect_image(path)
+
+    def test_cia_truncated(self):
+        path = cia_fixture(self.root/"fixture.cia")
+        path.write_bytes(path.read_bytes()[:-1])
+        with self.assertRaisesRegex(b.BackendError, "section bounds"):
+            b.inspect_image(path)
+
+    def test_cia_content_bitmap_missing(self):
+        path = cia_fixture(self.root/"fixture.cia")
+        raw = bytearray(path.read_bytes()); raw[0x20] = 0
+        path.write_bytes(raw)
+        with self.assertRaisesRegex(b.BackendError, "not present"):
+            b.inspect_image(path)
 
     def test_ncch(self):
         self.assertEqual(b.inspect_input(fixture(self.root/"fake.cxi"), "ctrnative"), "NCCH")

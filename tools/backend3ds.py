@@ -72,11 +72,62 @@ def read_exact(f, offset: int, length: int, size: int) -> bytes:
     return data
 
 
+def inspect_cia(f, size: int) -> tuple[int, int, dict]:
+    """Read the CIA envelope and first TMD record, matching the pinned backend.
+    No ticket keys, signature checks, decryption or extraction are performed.
+    """
+    h = read_exact(f, 0, 0x20, size)
+    header, kind, version, cert, ticket, tmd, meta, total = struct.unpack("<IHHIIIIQ", h)
+    if header < 0x2020 or header > size or kind != 0 or version != 0:
+        raise BackendError("invalid or unsupported CIA header")
+    if not read_exact(f, 0x20, 1, size)[0] & 0x80:
+        raise BackendError("CIA program content (index 0) is not present")
+    def align(n):
+        return (n + 63) & ~63
+    ticket_off = align(header) + align(cert)
+    tmd_off = ticket_off + align(ticket)
+    offset = tmd_off + align(tmd)
+    if not ticket or not tmd or offset > size or total > size - offset:
+        raise BackendError("invalid CIA section bounds")
+    # The upstream reads both signature envelopes even for plaintext content.
+    sig_sizes = {0x10000: 0x240, 0x10001: 0x140, 0x10002: 0x80,
+                 0x10003: 0x240, 0x10004: 0x140, 0x10005: 0x80}
+    def sig_size(start, length):
+        if length < 4:
+            raise BackendError("truncated CIA signature envelope")
+        sig = struct.unpack(">I", read_exact(f, start, 4, size))[0]
+        if sig not in sig_sizes or sig_sizes[sig] > length:
+            raise BackendError("invalid CIA signature envelope")
+        return sig_sizes[sig]
+    ticket_sig = sig_size(ticket_off, ticket)
+    if ticket < ticket_sig + 0xB2:
+        raise BackendError("truncated CIA ticket")
+    sig = sig_size(tmd_off, tmd)
+    record = 0xC4 + 64 * 36
+    if tmd < sig + record + 0x30:
+        raise BackendError("truncated CIA TMD")
+    body = tmd_off + sig
+    title_id = struct.unpack(">Q", read_exact(f, body + 0x4C, 8, size))[0]
+    count = struct.unpack(">H", read_exact(f, body + 0x9E, 2, size))[0]
+    if not count or sig + record + count * 0x30 > tmd:
+        raise BackendError("invalid CIA TMD content table")
+    _, index, flags, length = struct.unpack(">IHHQ", read_exact(f, body + record, 16, size))
+    if index != 0:
+        raise BackendError("CIA first TMD content is not program index 0")
+    if not 512 <= length <= total:
+        raise BackendError("invalid CIA program content size")
+    if meta and (align(offset + total) > size or meta > size - align(offset + total)):
+        raise BackendError("invalid CIA metadata bounds")
+    return offset, length, {"cia_title_id": f"{title_id:016X}",
+                            "cia_content_count": count, "cia_content_index": index,
+                            "cia_content_encrypted": bool(flags & 1)}
+
+
 def inspect_image(path: Path, provider: str | None = None) -> dict:
     """Read only bounded container headers; no keys, extraction or full hash."""
     suffix = path.suffix.lower()
-    if suffix not in {".3ds", ".cci", ".cxi", ".3dsx"}:
-        raise BackendError("expected a local .3ds/.cci/.cxi (or .3dsx for nathsou)")
+    if suffix not in {".3ds", ".cci", ".cxi", ".3dsx", ".cia"}:
+        raise BackendError("expected a local .3ds/.cci/.cxi (or .cia/.3dsx for nathsou)")
     if not path.is_file():
         raise BackendError("input must be a regular local file")
     note = "Header-only preflight. No payload, signature, integrity or gameplay validation."
@@ -94,9 +145,26 @@ def inspect_image(path: Path, provider: str | None = None) -> dict:
             return {"input_format": "3DSX", "size_bytes": size, "header_valid": True,
                     "encryption": "not_applicable", "ncch_flags": None,
                     "program_id": None, "ready_for_attempt": True, "note": note}
-        h = read_exact(f, 0, 512, size)
+        extra = {}
         offset, count = 0, size
-        if h[0x100:0x104] == b"NCSD":
+        if suffix == ".cia":
+            if provider is not None and provider != "nathsou":
+                raise BackendError("CIA is currently routed only to nathsou")
+            fmt = "CIA"
+            offset, count, extra = inspect_cia(f, size)
+            if extra["cia_content_encrypted"]:
+                return {**extra, "input_format": fmt, "size_bytes": size,
+                        "header_valid": True, "ncch_offset": offset,
+                        "ncch_size_bytes": None, "ncch_flags": None, "program_id": None,
+                        "encryption": "encrypted", "ready_for_attempt": False, "note": note}
+            h = read_exact(f, offset, 512, size)
+            if h[0x100:0x104] != b"NCCH":
+                raise BackendError("CIA program content is not NCCH")
+        else:
+            h = read_exact(f, 0, 512, size)
+        if suffix == ".cia":
+            pass  # Already located the program NCCH in the CIA envelope.
+        elif h[0x100:0x104] == b"NCSD":
             fmt = "NCSD"
             # The pinned external extractors expect standard 512-byte media units.
             if h[0x18e] != 0:
@@ -120,7 +188,7 @@ def inspect_image(path: Path, provider: str | None = None) -> dict:
         flags = h[0x18f]
         no_crypto = bool(flags & 0x04)
         program_id = struct.unpack_from("<Q", h, 0x118)[0]
-        return {"input_format": fmt, "size_bytes": size, "header_valid": True,
+        return {**extra, "input_format": fmt, "size_bytes": size, "header_valid": True,
                 "ncch_offset": offset, "ncch_size_bytes": declared,
                 "ncch_flags": f"0x{flags:02X}", "program_id": f"{program_id:016X}",
                 "encryption": "plaintext_flag_set" if no_crypto else "encrypted",
@@ -134,8 +202,10 @@ def inspect_input(path: Path, provider: str) -> str:
 
 def require_plaintext(inspection: dict) -> None:
     if not inspection["ready_for_attempt"]:
+        layer = ("CIA program content marked encrypted" if inspection.get("cia_content_encrypted")
+                 else f'NCCH marked encrypted (flags={inspection["ncch_flags"]})')
         raise BackendError(
-            f'NCCH marked encrypted (flags={inspection["ncch_flags"]}); '
+            layer + "; "
             "use a locally prepared authorized plaintext backup. "
             "This adapter does not decrypt or load keys."
         )

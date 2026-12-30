@@ -60,9 +60,34 @@ data, code or executables. The adapter accepts `.3dsx` for homebrew but does
 not validate its code. Linux support is gated by OS, not a verified
 architecture/GPU compatibility list.
 
+## Standalone image inspection (0.4.1-dev)
+
+```sh
+python3 tools/backend3ds.py inspect /path/to/local-image.3ds
+```
+
+No provider, upstream checkout, keys or compiler are required. The command reads
+only the container and first executable NCCH headers (or the 3DSX header).
+For NCCH/NCSD, it validates standard 512-byte media units and bounded content
+sizes, then reports the program ID, NCCH offset, flags and NoCrypto status.
+`plaintext_flag_set` only means the header declares plaintext; it does not
+authenticate the image or validate the payload. `encrypted` means that bit is
+clear; `not_applicable` is used for 3DSX. A valid encrypted header produces a
+successful diagnostic command with `ready_for_attempt: false`, not a successful
+build. Unsupported formats or malformed headers produce an error.
+
+The `plan` output includes `input_inspection` and `ready_for_attempt`.
+For encrypted NCCH inputs, `build` and `run` now stop before hashing the
+file or executing an upstream process. This deliberate plaintext-only adapter
+policy does not pass key material or enable upstream automatic decryption.
+Use an authorized local plaintext backup. No files are modified or uploaded.
+See the [NCCH format](https://3dbrew.org/wiki/NCCH) for the NoCrypto bit and
+[NCSD format](https://3dbrew.org/wiki/NCSD) for partition metadata.
+
 ## Common behavior and limitations
 
 - `doctor` checks selected prerequisites, not all system libraries.
+- `inspect` checks headers without hashing, changing, or extracting the image.
 - `plan` performs basic bounded header checks and SHA-256 fingerprinting and
   prints an argument vector; it does not execute the backend or create cache data.
 - `build` / `run` execute trusted local upstream programs without a shell.

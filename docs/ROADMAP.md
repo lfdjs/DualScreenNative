@@ -1,12 +1,13 @@
 # Roadmap
 
-## Scope and current milestone (0.4.0-dev)
+## Scope and current milestone (0.4.1-dev)
 
 Official project targets: Linux x86-64, Windows x64 and Android ARM64.
 macOS is out of scope and is not part of the CI matrix or enabled adapters.
 
 - [x] Portable C++17 core, CLI, synthetic header checks and desktop/Android core CI.
 - [x] Preliminary NDS/NCSD/NCCH header identification.
+- [x] Read-only local encryption flag inspection, program ID and early plaintext-only preflight gate.
 - [x] Review and pin external 3DS command-line interfaces; local subprocess adapters for Windows and Linux.
 - [x] Build pinned multi-jeux translator and generate native libraries from synthetic ARM.
 - [x] Implement guarded guest memory and ABI 6 dispatcher.

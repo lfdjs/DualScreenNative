@@ -13,7 +13,9 @@ Two routes are deliberately separate:
 ## Windows x64: recommended first external trial
 
 1. Obtain a lawful local, already prepared plaintext game image (.3ds/.cci/.cxi).
-   Do not put it in this repository or upload it to CI.
+   Do not put it in this repository or upload it to CI. Run
+   `python -m tools.backend3ds inspect /path/to/local-image.3ds` first.
+   The adapter rejects an encrypted executable NCCH before starting a build.
 2. Follow [pinned backend setup](BACKEND_3DS.md). Build the pinned multi-jeux
    3dsrecomp with Rust, and CTRNative and PicaNative according to their respective
    upstream build instructions. The host needs clang and its runtime bundle

@@ -72,17 +72,18 @@ def read_exact(f, offset: int, length: int, size: int) -> bytes:
     return data
 
 
-def inspect_input(path: Path, provider: str) -> str:
-    """Bounded header preflight; this is not executable validation."""
+def inspect_image(path: Path, provider: str | None = None) -> dict:
+    """Read only bounded container headers; no keys, extraction or full hash."""
     suffix = path.suffix.lower()
     if suffix not in {".3ds", ".cci", ".cxi", ".3dsx"}:
         raise BackendError("expected a local .3ds/.cci/.cxi (or .3dsx for nathsou)")
     if not path.is_file():
         raise BackendError("input must be a regular local file")
-    size = path.stat().st_size
+    note = "Header-only preflight. No payload, signature, integrity or gameplay validation."
     with path.open("rb") as f:
+        size = os.fstat(f.fileno()).st_size
         if suffix == ".3dsx":
-            if provider != "nathsou":
+            if provider is not None and provider != "nathsou":
                 raise BackendError("3DSX homebrew is currently routed only to nathsou")
             h = read_exact(f, 0, 32, size)
             if h[:4] != b"3DSX":
@@ -90,20 +91,54 @@ def inspect_input(path: Path, provider: str) -> str:
             header_size = struct.unpack_from("<H", h, 4)[0]
             if not 32 <= header_size <= size:
                 raise BackendError("invalid 3DSX header size")
-            return "3DSX"
+            return {"input_format": "3DSX", "size_bytes": size, "header_valid": True,
+                    "encryption": "not_applicable", "ncch_flags": None,
+                    "program_id": None, "ready_for_attempt": True, "note": note}
         h = read_exact(f, 0, 512, size)
-        if h[0x100:0x104] == b"NCCH":
-            return "NCCH"
-        if h[0x100:0x104] != b"NCSD":
+        offset, count = 0, size
+        if h[0x100:0x104] == b"NCSD":
+            fmt = "NCSD"
+            # The pinned external extractors expect standard 512-byte media units.
+            if h[0x18e] != 0:
+                raise BackendError("unsupported NCSD media unit size (expected 512 bytes)")
+            start, length = struct.unpack_from("<II", h, 0x120)
+            offset, count = start * 512, length * 512
+            if offset < 512 or count < 512 or offset > size or count > size - offset:
+                raise BackendError("invalid first NCSD partition bounds")
+            h = read_exact(f, offset, 512, size)
+            if h[0x100:0x104] != b"NCCH":
+                raise BackendError("first NCSD partition is not NCCH")
+        elif h[0x100:0x104] == b"NCCH":
+            fmt = "NCCH"
+        else:
             raise BackendError("invalid 3DS container signature")
-        start, length = struct.unpack_from("<II", h, 0x120)
-        offset, count = start * 512, length * 512
-        if offset < 512 or count < 512 or offset > size or count > size - offset:
-            raise BackendError("invalid first NCSD partition bounds")
-        partition = read_exact(f, offset, 512, size)
-        if partition[0x100:0x104] != b"NCCH":
-            raise BackendError("first NCSD partition is not NCCH")
-        return "NCSD"
+        if h[0x18e] != 0:
+            raise BackendError("unsupported NCCH media unit size (expected 512 bytes)")
+        declared = struct.unpack_from("<I", h, 0x104)[0] * 512
+        if not 512 <= declared <= count:
+            raise BackendError("invalid NCCH content size")
+        flags = h[0x18f]
+        no_crypto = bool(flags & 0x04)
+        program_id = struct.unpack_from("<Q", h, 0x118)[0]
+        return {"input_format": fmt, "size_bytes": size, "header_valid": True,
+                "ncch_offset": offset, "ncch_size_bytes": declared,
+                "ncch_flags": f"0x{flags:02X}", "program_id": f"{program_id:016X}",
+                "encryption": "plaintext_flag_set" if no_crypto else "encrypted",
+                "ready_for_attempt": no_crypto, "note": note}
+
+
+def inspect_input(path: Path, provider: str) -> str:
+    """Compatibility helper for callers that only need the container format."""
+    return inspect_image(path, provider)["input_format"]
+
+
+def require_plaintext(inspection: dict) -> None:
+    if not inspection["ready_for_attempt"]:
+        raise BackendError(
+            f'NCCH marked encrypted (flags={inspection["ncch_flags"]}); '
+            "use a locally prepared authorized plaintext backup. "
+            "This adapter does not decrypt or load keys."
+        )
 
 
 def digest_file(path: Path) -> str:
@@ -156,6 +191,8 @@ def recomp_checkout_revision(args) -> str:
 
 
 def make_plan(args, host: str | None = None) -> dict:
+    if not args.provider or not args.checkout:
+        raise BackendError("--provider and --checkout are required for doctor/plan/build/run")
     provider = args.provider
     spec = PINS[provider]
     host = host or platform.system()
@@ -195,7 +232,10 @@ def make_plan(args, host: str | None = None) -> dict:
     if not args.image:
         raise BackendError("an input image is required")
     image = Path(args.image).expanduser().resolve(strict=True)
-    fmt = inspect_input(image, provider)
+    inspection = inspect_image(image, provider)
+    if args.operation in ("build", "run"):
+        require_plaintext(inspection)
+    fmt = inspection["input_format"]
     digest = digest_file(image)
     action = args.action if args.operation == "plan" else args.operation
     if action not in ("build", "run"):
@@ -203,6 +243,8 @@ def make_plan(args, host: str | None = None) -> dict:
     plan = {
         "provider": provider, "action": action, "revision": revision,
         "host": host, "supported_host": supported_host, "input_format": fmt,
+        "input_inspection": inspection,
+        "ready_for_attempt": supported_host and inspection["ready_for_attempt"],
         "image_sha256": digest, "cwd": str(checkout),
         "note": "Local only. An upstream exit code is not proof of gameplay.",
     }
@@ -246,6 +288,7 @@ def execute(plan: dict) -> int:
             f"{plan['provider']} execution not enabled on {plan['host']}; "
             "supported desktop hosts: " + ", ".join(PINS[plan["provider"]]["hosts"])
         )
+    require_plaintext(plan["input_inspection"])
     if plan["provider"] == "ctrnative":
         probe_recompiler(Path(plan["recompiler"]))
         Path(plan["cache"]).mkdir(parents=True, exist_ok=True)
@@ -266,12 +309,12 @@ def execute(plan: dict) -> int:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("operation", choices=("doctor", "plan", "build", "run"))
+    p.add_argument("operation", choices=("inspect", "doctor", "plan", "build", "run"))
     p.add_argument("image", nargs="?")
     p.add_argument("--action", choices=("build", "run"), default="build",
                    help="action to plan (no backend execution)")
-    p.add_argument("--provider", choices=PINS, required=True)
-    p.add_argument("--checkout", required=True, help="trusted dedicated upstream git checkout")
+    p.add_argument("--provider", choices=PINS, help="required except for standalone inspect")
+    p.add_argument("--checkout", help="trusted dedicated upstream git checkout; required except for inspect")
     p.add_argument("--revision", help="explicit alternate full SHA (default is reviewed interface pin)")
     p.add_argument("--recompiler", help="trusted locally built multi-jeux 3dsrecomp executable")
     p.add_argument("--recompiler-checkout", help="dedicated zeranemesis/3dsrecomp multi-jeux checkout")
@@ -285,6 +328,12 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     try:
         args = parser().parse_args(argv)
+        if args.operation == "inspect":
+            if not args.image:
+                raise BackendError("an input image is required")
+            result = inspect_image(Path(args.image).expanduser(), args.provider)
+            print(json.dumps(result, indent=2))
+            return 0
         plan = make_plan(args)
         if args.operation in ("doctor", "plan"):
             print(json.dumps(plan, indent=2))

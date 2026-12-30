@@ -68,3 +68,14 @@ CMake was not installed locally at that milestone; desktop and Android builds ar
 - 29 Python tests passed, including the PicaNative guarded memory callback and
   synthetic PPM validation. These are not real GPU execution; the local GPU
   probe requires a trusted host bundle. No commercial input was tested.
+
+## 0.4.1-dev: local ROM inspection and early encryption gate
+
+- 39 Python unit tests passed locally (including ten new metadata, encryption,
+  malformed header, no-subprocess, no-hash, 3DSX and CLI argument tests).
+- The standalone inspector reads bounded headers only. Tests use synthetic
+  fixtures, including an NCSD executable partition with NoCrypto clear while
+  the outer NCSD flags differ.
+- Encrypted NCCH inputs are rejected for build/run before hashing or upstream
+  subprocesses. Header success is not payload integrity or game compatibility.
+- No actual commercial ROM, decryption keys or extracted game data used.

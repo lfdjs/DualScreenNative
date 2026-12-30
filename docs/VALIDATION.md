@@ -51,8 +51,15 @@ CMake was not installed locally at that milestone; desktop and Android builds ar
 - Existing 9 header and 13 memory checks retained.
 - 27 Python tests passed locally (adapter and local trial including confirmation,
   missing Windows host dependencies and no gameplay claim from exit status).
-- CI additionally compiles the original loaded-process ARM fixture with the
-  pinned real translator and runs it through the ABI 6 HLE runtime.
+- [Run 52664761423](https://github.com/lfdjs/DualScreenNative/actions/runs/52664761423)
+  passed all four jobs: Windows/Linux desktop core, Android ARM64 static core,
+  and real Linux translator/native dispatcher. The loaded original process
+  exited cleanly after 3 handled SVCs, with zero interpreter requests. Stack,
+  TLS, initialized data, BSS, debug output, ticks and exit were checked.
 - The external Windows graphics/audio host is checked for required bundle files
-  only. The GPU itself, actual games, full homebrew gameplay and commercial
+  only. The GPU itself, actual commercial games, standard graphical homebrew gameplay and commercial
   compatibility remain unvalidated.
+
+- Additional original text-mode game and offscreen PicaNative probe are configured.
+  PicaNative checks are Python tests of guarded memory callback and PPM validation,
+  not actual GPU execution; the local GPU probe requires a trusted host bundle.

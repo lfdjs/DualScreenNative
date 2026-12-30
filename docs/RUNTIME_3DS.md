@@ -74,3 +74,24 @@ No game or full GPU pipeline is present. Format and SVC references:
 [NCCH](https://3dbrew.org/wiki/NCCH), [extended header](https://3dbrew.org/wiki/NCCH/Extended_Header),
 [ExeFS](https://3dbrew.org/wiki/ExeFS), [SVC ABI](https://3dbrew.org/wiki/Kernel_ABI),
 [TLS](https://3dbrew.org/wiki/Thread_Local_Storage).
+
+## Original playable scoring demo
+
+`Eco de Sinais` is an original text-mode memory game whose score and hit/miss
+rules execute in recompiled ARM. The host supplies selections in registers
+through a **custom test ABI**, not through the Nintendo 3DS HID or GSP services.
+The four-round scripted game is checked in the real AOT workflow. For an
+interactive terminal demo, obtain the same original test fixture and build it:
+
+```sh
+mkdir -p build-demo
+python -c "from pathlib import Path; from tools.smoke_3ds import make_game_fixture; make_game_fixture(Path('build-demo/eco.cxi'))"
+upstream/3dsrecomp/target/release/3dsrecomp build build-demo/eco.cxi build-demo/native
+find build-demo/native -name '*.so'
+# Supply the exact generated library printed above:
+build-runtime/dsn_run3ds build-demo/eco.cxi /path/to/generated.so --play-demo
+```
+
+This is not a 3DS hardware-valid interactive homebrew and does not establish
+GPU, HID, audio, or commercial compatibility. The guest logic is native;
+the terminal input/presentation is a host harness.

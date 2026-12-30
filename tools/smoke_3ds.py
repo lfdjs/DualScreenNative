@@ -81,6 +81,40 @@ def make_process_fixture(path: Path) -> None:
     path.write_bytes(image)
 
 
+def make_game_fixture(path: Path) -> None:
+    # "Eco de Sinais": original ARM guest game scoring routine.
+    # The host supplies the player's and target direction in r0/r1;
+    # the guest computes the hit and updates its own persistent score.
+    # This is a custom test-harness ABI, not the 3DS HID/GSP interfaces.
+    words = (
+        0xE1500001,  # cmp r0,r1
+        0x03A02001,  # moveq r2,#1
+        0x13A02000,  # movne r2,#0
+        0xE59F3010,  # ldr r3,[pc,#16] (score address)
+        0xE5934000,  # ldr r4,[r3]
+        0xE0844002,  # add r4,r4,r2
+        0xE5834000,  # str r4,[r3]
+        0xE1A00004,  # mov r0,r4
+        0xE12FFF1E,  # bx lr
+        0x00101000,  # score address (initialized data)
+    )
+    code = struct.pack(f"<{len(words)}I", *words)
+    image = bytearray(0x2800)
+    image[0x100:0x104] = b"NCCH"
+    struct.pack_into("<I", image, 0x104, len(image)//512)
+    struct.pack_into("<Q", image, 0x118, 0x00040000D5000005)
+    struct.pack_into("<I", image, 0x180, 0x400)
+    image[0x18F] = 4
+    struct.pack_into("<II", image, 0x1A0, 3, 17)
+    image[0x200:0x208] = b"DSNGAME!"
+    struct.pack_into("<IIII", image, 0x210, 0x100000, 1, len(code), 0x1000)
+    struct.pack_into("<III", image, 0x220, 0x101000, 0, 0)
+    struct.pack_into("<IIII", image, 0x230, 0x101000, 1, 4, 0)
+    image[0x600:0x605] = b".code"
+    struct.pack_into("<II", image, 0x608, 0, 0x2000)
+    image[0x800:0x800+len(code)] = code
+    path.write_bytes(image)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recompiler", type=Path, required=True)
@@ -96,6 +130,7 @@ def main():
         scenarios.update({"memory": ("memory", "mismatch"), "svc": ("svc",)})
     if process_runner:
         scenarios["process"] = ()
+        scenarios["game"] = ()
     with tempfile.TemporaryDirectory(prefix="dsn-aot-") as tmp:
         root = Path(tmp)
         for fixture, probes in scenarios.items():
@@ -107,6 +142,8 @@ def main():
             compiled = case / "compiled"
             if fixture == "process":
                 make_process_fixture(image)
+            elif fixture == "game":
+                make_game_fixture(image)
             else:
                 make_fixture(image, fixture)
             hints.touch()
@@ -126,13 +163,15 @@ def main():
                 raise RuntimeError("expected exactly one native shared library")
             if fixture == "process":
                 subprocess.run([str(process_runner), str(image), str(libraries[0]), "--synthetic-check"], check=True, timeout=30)
+            if fixture == "game":
+                subprocess.run([str(process_runner), str(image), str(libraries[0]), "--scripted-game"], check=True, timeout=30)
             if runtime:
                 for probe in probes:
                     subprocess.run([str(runtime), str(libraries[0]), probe],
                                    check=True, timeout=30)
         print("Real AOT smoke passed: synthetic ARM -> C -> native shared library"
               + (" -> native execution (6 probe scenarios)." if runtime else "; no probe scenarios.")
-              + (" Loaded original process executed." if process_runner else ""), flush=True)
+              + (" Loaded original process and original game scoring demo executed." if process_runner else ""), flush=True)
 
 
 if __name__ == "__main__":

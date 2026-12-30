@@ -19,6 +19,22 @@ Two routes are deliberately separate:
    upstream build instructions. The host needs clang and its runtime bundle
    (PicaNative engine, Dawn, DX compiler, SDL3 and shader translator). Verify
    all dependencies and licenses locally. The wrapper **does not download them**.
+   For Windows x64, `tools/build_windows_3ds.ps1` prepares the three pinned source
+   checkouts and builds them against **locally installed trusted Dawn and SDL3
+   development packages**. It requires a Visual Studio 2022 x64 Developer
+   PowerShell with LLVM, Git, Rust, Ninja, CMake and Python. Example:
+
+   ```powershell
+   .\tools\build_windows_3ds.ps1 -Workspace C:\dev\dsn-upstream -DawnPrefix C:\dev\dawn -SDL3Dir C:\dev\SDL3\cmake
+   ```
+
+   This build script is experimental; the matched external GPU bundle has not yet
+   been built in our CI, and the exact PicaNative commit is a candidate pin rather
+   than a confirmed compatible release pair. The script then actually calls
+   `tools.probe_pica3ds` with the trusted PicaNative engine to produce an original
+   offscreen dual-screen PPM. This tests only the renderer's screen presentation,
+   not PICA command lists, HID, audio, or a real game.
+
 3. Run the doctor command from the backend guide. Then use the following,
    adjusting paths to your actual local installations:
 

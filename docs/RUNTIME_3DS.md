@@ -44,8 +44,33 @@ fault the host process. Memory mapping and origin checks are **not a security
 sandbox**, instruction budgets are cooperative, and native libraries must be
 trusted local build outputs. Never load arbitrary downloaded shared libraries.
 
-Out of scope: general image loading, Thumb-specific validation, VFP correctness,
-thread scheduling, HLE of SVCs, GPU/audio/input, CRO modules, real game execution,
+Out of scope: general image loading beyond the limited plaintext NCCH/NCSD loader, Thumb-specific validation, VFP correctness,
+thread scheduling, most HLE services, GPU/audio/input, CRO modules, real game execution,
 Android runtime, and Windows execution validation. macOS is not a target. The SVC callback stops
 at the boundary; it does not emulate the 3DS kernel or claim service success.
 The guest-memory core is portable independently of the optional probe.
+
+## 0.4.0-dev: plaintext process loader and first HLE services
+
+`dsn_run3ds` loads text, rodata, data, BSS, stack and one TLS block from an
+authorized local plaintext, uncompressed NCCH (or first NCSD partition) with
+fixed-address segments. It only accepts 4 KiB host pages. It does not implement
+3DSX/ELF, signature/hash authentication, encrypted/compressed code, CRO or
+full 3DS memory layout. The original code fingerprint still must match the
+trusted native library.
+
+The optional HLE kernel handles process/sole-thread exit, bounded SleepThread
+(up to 100 ms, no multitasking), approximate GetSystemTick from host monotonic
+time, and a bounded local OutputDebugString buffer. Other requests stop rather
+than pretending success. The default probe remains fail-closed with no HLE.
+
+The original process fixture uses ARM TLS access, stack, initialized data, BSS,
+debug output, tick and process exit. CI can reproduce it using:
+```sh
+python -m tools.smoke_3ds --recompiler upstream/3dsrecomp/target/release/3dsrecomp \
+  --runtime build-runtime/dsn_runtime3ds_probe --process-runner build-runtime/dsn_run3ds
+```
+No game or full GPU pipeline is present. Format and SVC references:
+[NCCH](https://3dbrew.org/wiki/NCCH), [extended header](https://3dbrew.org/wiki/NCCH/Extended_Header),
+[ExeFS](https://3dbrew.org/wiki/ExeFS), [SVC ABI](https://3dbrew.org/wiki/Kernel_ABI),
+[TLS](https://3dbrew.org/wiki/Thread_Local_Storage).

@@ -1,16 +1,19 @@
 #pragma once
 #include "dualscreen/guest_memory.hpp"
+#include "dualscreen/kernel3ds.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 
 namespace dsn {
-enum class StopReason { returned, budget, svc, missing_code, unsupported_instruction, unwind };
+enum class StopReason { returned, process_exit, budget, svc, missing_code, unsupported_instruction, unwind };
 struct ExecutionConfig {
     std::uint32_t entry{};
     std::uint32_t return_address{};
     std::int32_t budget{10000};
+    std::uint32_t tls{};
+    Kernel3ds* kernel{}; // optional, defaults to fail-closed SVC interception
     std::array<std::uint32_t,16> initial_registers{};
 };
 struct ExecutionResult {
@@ -24,6 +27,7 @@ struct ExecutionResult {
     std::uint64_t lookup_requests{};
     std::uint64_t fallback_requests{};
     std::uint64_t svc_requests{};
+    std::uint64_t handled_svc{};
     std::int32_t budget_remaining{};
 };
 

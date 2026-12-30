@@ -44,3 +44,15 @@ CMake was not installed locally at that milestone; desktop and Android builds ar
 - Linux desktop tests and Android ARM64 static core cross-compilation passed in
   that run. Consult the run for the remaining desktop jobs.
 - No commercial games, full kernel services or graphics are tested.
+
+## 0.4.0-dev: process loader and local trial
+
+- GCC 14.2 strict C++17: new loader, kernel and native runner compile; 15 loader/kernel checks passed locally.
+- Existing 9 header and 13 memory checks retained.
+- 27 Python tests passed locally (adapter and local trial including confirmation,
+  missing Windows host dependencies and no gameplay claim from exit status).
+- CI additionally compiles the original loaded-process ARM fixture with the
+  pinned real translator and runs it through the ABI 6 HLE runtime.
+- The external Windows graphics/audio host is checked for required bundle files
+  only. The GPU itself, actual games, full homebrew gameplay and commercial
+  compatibility remain unvalidated.

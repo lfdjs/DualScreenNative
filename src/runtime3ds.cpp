@@ -122,6 +122,9 @@ struct Runtime3ds::Impl {
         std::array<std::uint32_t,32> vfp{};
         std::uint32_t fpscr{};
         bool missing{};
+        GuestMemory* memory{};
+        Kernel3ds* kernel{};
+        bool process_exited{};
     };
     static Invocation& state(Context* c) noexcept { return *static_cast<Invocation*>(c->user); }
     static Code lookup(Context* c, std::uint32_t a) noexcept {
@@ -145,7 +148,20 @@ struct Runtime3ds::Impl {
         auto& s=state(c); ++s.result.svc_requests;
         s.result.svc_number=number;
         c->svc=number;
-        c->exit=EXIT_SVC; // stop, do not fake successful HLE calls
+        if (s.kernel) {
+            try {
+                std::array<std::uint32_t,16> regs{};
+                std::copy(std::begin(c->r),std::end(c->r),regs.begin());
+                auto action=s.kernel->handle(number,regs,*s.memory);
+                if(action!=SvcAction::unsupported) {
+                    ++s.result.handled_svc;
+                    std::copy(regs.begin(),regs.end(),c->r);
+                    if(action==SvcAction::resume) return;
+                    s.process_exited=true;
+                }
+            } catch(...) { /* callbacks must never throw through generated C */ }
+        }
+        c->exit=EXIT_SVC;
     }
 
     Library library;
@@ -163,6 +179,8 @@ ExecutionResult Runtime3ds::run(GuestMemory& memory, const ExecutionConfig& conf
     impl_->verify_origins(memory);
     Impl::Invocation invocation{};
     invocation.runtime=impl_.get();
+    invocation.memory=&memory;
+    invocation.kernel=config.kernel;
     const Host host{&Impl::interpret,&Impl::lookup,&Impl::svc};
     Context ctx{};
     std::copy(config.initial_registers.begin(),config.initial_registers.end(),ctx.r);
@@ -170,6 +188,7 @@ ExecutionResult Runtime3ds::run(GuestMemory& memory, const ExecutionConfig& conf
     ctx.r[15]=config.entry & ~1u;
     ctx.thumb=config.entry & 1u;
     ctx.budget=config.budget;
+    ctx.tls=config.tls;
     ctx.fastmem=memory.base();
     ctx.vfp=invocation.vfp.data();
     ctx.fpscr=&invocation.fpscr;
@@ -179,6 +198,7 @@ ExecutionResult Runtime3ds::run(GuestMemory& memory, const ExecutionConfig& conf
     while (true) {
         auto& result=invocation.result;
         if (result.fallback_requests) { result.reason=StopReason::unsupported_instruction; break; }
+        if (invocation.process_exited) { result.reason=StopReason::process_exit; break; }
         if (ctx.exit==EXIT_SVC) { result.reason=StopReason::svc; break; }
         if (ctx.exit==EXIT_BUDGET) { result.reason=StopReason::budget; break; }
         if (invocation.missing) { result.reason=StopReason::missing_code; break; }
@@ -206,6 +226,7 @@ ExecutionResult Runtime3ds::run(GuestMemory& memory, const ExecutionConfig& conf
 const char* stop_name(StopReason reason) noexcept {
     switch(reason) {
         case StopReason::returned: return "returned";
+        case StopReason::process_exit: return "process-exit";
         case StopReason::budget: return "budget";
         case StopReason::svc: return "svc";
         case StopReason::missing_code: return "missing-code";

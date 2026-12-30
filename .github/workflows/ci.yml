@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m unittest discover -s tests -p "test_backend3ds.py" -v
+      - run: python -m unittest discover -s tests -p "test_*.py" -v
   android-core:
     runs-on: ubuntu-latest
     steps:
@@ -56,4 +56,4 @@ jobs:
           cmake --build build-runtime --config Release
           ctest --test-dir build-runtime --output-on-failure
       - name: Recompile and execute original ARM fixtures
-        run: python -m tools.smoke_3ds --recompiler upstream/3dsrecomp/target/release/3dsrecomp --runtime build-runtime/dsn_runtime3ds_probe
+        run: python -m tools.smoke_3ds --recompiler upstream/3dsrecomp/target/release/3dsrecomp --runtime build-runtime/dsn_runtime3ds_probe --process-runner build-runtime/dsn_run3ds

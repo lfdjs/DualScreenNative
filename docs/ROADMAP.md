@@ -1,6 +1,6 @@
 # Roadmap
 
-## Scope and current milestone (0.3.0-dev)
+## Scope and current milestone (0.4.0-dev)
 
 Official project targets: Linux x86-64, Windows x64 and Android ARM64.
 macOS is out of scope and is not part of the CI matrix or enabled adapters.
@@ -14,11 +14,11 @@ macOS is out of scope and is not part of the CI matrix or enabled adapters.
 
 ## Nintendo 3DS: five remaining milestones towards a first native game
 
-1. [ ] **Loader and process setup:** original executable/homebrew loader, code/data/BSS, stack, TLS, relocations as appropriate.
-2. [ ] **Kernel and services:** scheduler, timers, IPC, filesystem, selected HLE services, fail-closed handling of unsupported behavior.
-3. [ ] **Presentation and peripherals:** PICA200 translation, dual screens, audio, input/touch, timing. Assess reusable upstream dependencies and licenses.
-4. [ ] **Playable original homebrew:** validate an end-to-end original homebrew game, instrument AOT coverage, stop reasons and performance.
-5. [ ] **First local commercial compatibility candidate:** support required formats, services and modules; validate a lawfully provided input on the user's machine, resolve title-specific unsupported behavior, measure AOT coverage and stability. Keep guest-derived content local; no commercial images, assets or generated code in CI or the repository.
+1. [ ] **Loader and process setup:** plaintext uncompressed NCCH/NCSD loader, code/data/BSS, stack and TLS implemented; other formats, compressed code and real-input validation pending.
+2. [ ] **Kernel and services:** initial ExitProcess, ExitThread, bounded SleepThread, GetSystemTick and OutputDebugString HLE implemented; scheduler, IPC, synchronization and filesystem pending.
+3. [ ] **Presentation and peripherals:** PICA200 translation, dual screens, audio, input/touch, timing. External Windows CTRNative/PicaNative bundle preflight added; actual library build/renderer integration and validation pending. Assess reusable upstream dependencies and licenses.
+4. [ ] **Playable original homebrew:** original synthetic process fixture with TLS, stack, data, BSS and SVC added; a playable graphical homebrew and instrumentation remain pending.
+5. [ ] **First local commercial compatibility candidate:** local external-backend compatibility trial/report added; support required formats, services and modules in own runtime; validate a lawfully provided input on the user's machine, resolve title-specific unsupported behavior, measure AOT coverage and stability. Keep guest-derived content local; no commercial images, assets or generated code in CI or the repository.
 
 ## Nintendo DS: six remaining milestones towards a first native game
 

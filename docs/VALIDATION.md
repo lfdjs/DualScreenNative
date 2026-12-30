@@ -34,5 +34,13 @@ CMake was not installed locally at that milestone; desktop and Android builds ar
 - CI builds the real translator and probe, then executes original ARM code in
   three generated native libraries across six scenarios (arithmetic, guest
   memory, SVC stop, budget stop, missing entry, mismatched fingerprint).
-- Consult the latest GitHub Actions run for actual platform and execution
-  results. No commercial games, full kernel services or graphics are tested.
+- [GitHub Actions run 52663233082](https://github.com/lfdjs/DualScreenNative/actions/runs/52663233082)
+  at commit `38444e10fad00f8d167ce2f7b6a35be086ec1b4c` passed the real
+  upstream runtime job on Linux x86-64: arithmetic returned r0=12 (3 guest
+  instructions); memory returned r0=12, r2=12 and stored 12 (5 instructions);
+  SVC 0x42 was intercepted after 2 instructions; the budget and missing-entry
+  stops and origin fingerprint mismatch rejection all passed. No interpreter
+  requests occurred in the executed fixtures.
+- Linux desktop tests and Android ARM64 static core cross-compilation passed in
+  that run. Consult the run for the remaining desktop jobs.
+- No commercial games, full kernel services or graphics are tested.

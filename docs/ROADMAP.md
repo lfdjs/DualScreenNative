@@ -9,7 +9,7 @@
 - [x] Build a real pinned multi-jeux translator in CI and generate a native library from synthetic ARM.
 - [ ] Complete transitive license review for distribution and validate the other upstream toolchains.
 - [x] Implement guarded guest memory and experimental ABI 6 native dispatcher.
-- [ ] Validate native dispatch, memory operations and stop reasons in real upstream CI.
+- [x] Validate native dispatch, memory operations and stop reasons in real upstream CI ([run 52663233082](https://github.com/lfdjs/DualScreenNative/actions/runs/52663233082)).
 - [ ] Add ELF/homebrew loader, stack, TLS, service boundary and original homebrew test program.
 - [ ] Implement and test kernel HLE, graphics, audio and input.
 - [ ] Port 3DS backend to Android ARM64; assess local toolchain packaging and cache.

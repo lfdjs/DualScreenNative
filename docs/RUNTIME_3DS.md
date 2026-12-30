@@ -46,6 +46,6 @@ trusted local build outputs. Never load arbitrary downloaded shared libraries.
 
 Out of scope: general image loading, Thumb-specific validation, VFP correctness,
 thread scheduling, HLE of SVCs, GPU/audio/input, CRO modules, real game execution,
-Android runtime, and Windows/macOS execution validation. The SVC callback stops
+Android runtime, and Windows execution validation. macOS is not a target. The SVC callback stops
 at the boundary; it does not emulate the 3DS kernel or claim service success.
 The guest-memory core is portable independently of the optional probe.

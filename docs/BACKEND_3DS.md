@@ -11,7 +11,7 @@ firmware, extracted assets, generated game code or compiled game modules.
 |---|---|---|---|
 | [CTRNative](https://github.com/zeranemesis/ctrnative/tree/d6b0851c7017493b4139fcfd7fa0f98da4c9349e) | d6b0851c7017493b4139fcfd7fa0f98da4c9349e | Windows host, launcher, PICA200 translation via PicaNative | MIT |
 | [zeranemesis/3dsrecomp (multi-jeux)](https://github.com/zeranemesis/3dsrecomp/tree/f12caa7361279225a78737e27f88e6dc3e505d1e) | f12caa7361279225a78737e27f88e6dc3e505d1e | Fork of Fearkov with generate/--hints/--modules/--code/--romfs-dir interface used by CTRNative | MIT (Cargo.toml) |
-| [Nathan Soufflet/3dsrecomp](https://github.com/nathsou/3dsrecomp/tree/1649de2175fb5a83994917f8a9d78e44d27edbd9) | 1649de2175fb5a83994917f8a9d78e44d27edbd9 | Linux/macOS independent pipeline and runtime | EUPL-1.2 |
+| [Nathan Soufflet/3dsrecomp](https://github.com/nathsou/3dsrecomp/tree/1649de2175fb5a83994917f8a9d78e44d27edbd9) | 1649de2175fb5a83994917f8a9d78e44d27edbd9 | Independent upstream pipeline and runtime (Linux targeted here) | EUPL-1.2 |
 
 CTRNative identifies Fearkov's recompiler as its dependency, but the reviewed
 main-branch revision b06b83319bc8431c2256c5d5ec1176d2c467f12f lacks its required
@@ -40,7 +40,7 @@ or `run` to invoke its normal build-and-launch pipeline. CTRNative may do
 GPU pipeline warm-up during build and may rebuild missing code during runtime.
 A successful exit is not proof of complete AOT coverage or gameplay.
 
-## Linux/macOS: Nathan's 3dsrecomp
+## Linux: Nathan's 3dsrecomp
 
 Install the dependencies described in the upstream README (C/C++ compiler,
 CMake, Ninja, SDL3, host GPU dependencies, etc.). Use a dedicated clean checkout
@@ -77,6 +77,7 @@ architecture/GPU compatibility list.
 - The Python wrapper is not a security sandbox. Upstream executes with the
   local user's permissions. No automatic download, installs or updates.
 - No automatic decryption/key handling. Use prepared local authorized input.
+- macOS is outside the project target platforms; adapter execution is disabled on Darwin.
 - Android ARM64 is **not yet enabled** for these adapter execution modes.
   The portable C++ core cross-build is independent of a working 3DS runtime.
 - No physical device, real game, homebrew execution, or graphics benchmark has

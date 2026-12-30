@@ -69,7 +69,7 @@ def main():
             subprocess.run([str(recomp), "build", str(image), str(compiled)],
                            check=True, timeout=120)
             libraries = [p for p in compiled.iterdir()
-                         if p.suffix in (".so", ".dll", ".dylib") and p.stat().st_size]
+                         if p.suffix in (".so", ".dll") and p.stat().st_size]
             if len(libraries) != 1:
                 raise RuntimeError("expected exactly one native shared library")
             if runtime:

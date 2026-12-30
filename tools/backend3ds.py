@@ -27,7 +27,7 @@ PINS = {
         "repo": "https://github.com/nathsou/3dsrecomp",
         "revision": "1649de2175fb5a83994917f8a9d78e44d27edbd9",
         "script": "tools/port.py",
-        "hosts": ("Linux", "Darwin"),
+        "hosts": ("Linux",),
         "license": "EUPL-1.2",
     },
 }
@@ -244,7 +244,7 @@ def execute(plan: dict) -> int:
     if not plan["supported_host"]:
         raise BackendError(
             f"{plan['provider']} execution not enabled on {plan['host']}; "
-            "Android is not supported by this adapter yet"
+            "supported desktop hosts: " + ", ".join(PINS[plan["provider"]]["hosts"])
         )
     if plan["provider"] == "ctrnative":
         probe_recompiler(Path(plan["recompiler"]))

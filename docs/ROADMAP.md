@@ -1,21 +1,45 @@
 # Roadmap
 
-- [x] Portable C++17 core and CLI.
-- [x] Preliminary NDS/NCSD/NCCH header identification.
-- [x] Synthetic header regression tests.
-- [x] CI configuration for desktop and Android ARM64 core.
-- [x] Review 3DS command-line interfaces and license declarations; pin interface revisions.
-- [x] Implement and test local subprocess adapter for CTRNative (Windows) and 3dsrecomp (Linux/macOS).
-- [x] Build a real pinned multi-jeux translator in CI and generate a native library from synthetic ARM.
-- [ ] Complete transitive license review for distribution and validate the other upstream toolchains.
-- [x] Implement guarded guest memory and experimental ABI 6 native dispatcher.
-- [x] Validate native dispatch, memory operations and stop reasons in real upstream CI ([run 52663233082](https://github.com/lfdjs/DualScreenNative/actions/runs/52663233082)).
-- [ ] Add ELF/homebrew loader, stack, TLS, service boundary and original homebrew test program.
-- [ ] Implement and test kernel HLE, graphics, audio and input.
-- [ ] Port 3DS backend to Android ARM64; assess local toolchain packaging and cache.
-- [ ] Implement frontend with file picker, capability reporting, build logs and dual screen controls.
-- [ ] DS AOT proof of concept with original dual-CPU fixture.
-- [ ] Desktop frontend and runtime portability.
-- [ ] Benchmark compatibility, memory, latency and power on representative hardware.
+## Scope and current milestone (0.3.0-dev)
 
-An inspected file is not a playable file. No claim of commercial game support until reproducible testing establishes it.
+Official project targets: Linux x86-64, Windows x64 and Android ARM64.
+macOS is out of scope and is not part of the CI matrix or enabled adapters.
+
+- [x] Portable C++17 core, CLI, synthetic header checks and desktop/Android core CI.
+- [x] Preliminary NDS/NCSD/NCCH header identification.
+- [x] Review and pin external 3DS command-line interfaces; local subprocess adapters for Windows and Linux.
+- [x] Build pinned multi-jeux translator and generate native libraries from synthetic ARM.
+- [x] Implement guarded guest memory and ABI 6 dispatcher.
+- [x] Validate native dispatch, guest memory and stop reasons ([run 52663233082](https://github.com/lfdjs/DualScreenNative/actions/runs/52663233082)).
+
+## Nintendo 3DS: five remaining milestones towards a first native game
+
+1. [ ] **Loader and process setup:** original executable/homebrew loader, code/data/BSS, stack, TLS, relocations as appropriate.
+2. [ ] **Kernel and services:** scheduler, timers, IPC, filesystem, selected HLE services, fail-closed handling of unsupported behavior.
+3. [ ] **Presentation and peripherals:** PICA200 translation, dual screens, audio, input/touch, timing. Assess reusable upstream dependencies and licenses.
+4. [ ] **Playable original homebrew:** validate an end-to-end original homebrew game, instrument AOT coverage, stop reasons and performance.
+5. [ ] **First local commercial compatibility candidate:** support required formats, services and modules; validate a lawfully provided input on the user's machine, resolve title-specific unsupported behavior, measure AOT coverage and stability. Keep guest-derived content local; no commercial images, assets or generated code in CI or the repository.
+
+## Nintendo DS: six remaining milestones towards a first native game
+
+1. [ ] **Backend integration:** review and pin NDSRecomp/interface, verify synthetic AOT build.
+2. [ ] **Dual CPU execution:** ARM9 and ARM7 native code, Thumb/ARM state and a synthetic dual-CPU fixture.
+3. [ ] **System hardware:** memory map, MMIO, IPC, DMA, interrupts, timers and deterministic dual-CPU scheduling.
+4. [ ] **Presentation and peripherals:** DS 2D/3D graphics, VRAM, dual screens, audio, input and touchscreen.
+5. [ ] **Playable original homebrew:** end-to-end native game and instrumented coverage/performance.
+6. [ ] **First local commercial compatibility candidate:** validate a lawfully provided local input, close compatibility gaps and measure stability/coverage without distributing guest content.
+
+## Cross-platform delivery (parallel or subsequent work)
+
+- [ ] Complete transitive license review and validate upstream binaries and dependencies before distribution.
+- [ ] Port and validate native runtimes on Windows x64 and Android ARM64; Linux is the initial reference host.
+- [ ] Android APK and desktop frontend with file selection, build/cache logs, dual-screen controls and capability reporting.
+- [ ] Benchmark compatibility, memory, latency, power and frame rate on actual hardware; optimize based on measurements.
+
+Milestones are engineering estimates, not guaranteed completion dates or percentages.
+The first playable original homebrew is an earlier target than commercial compatibility.
+Native execution means guest CPU code translated ahead of time into host machine
+code, with separately implemented or translated hardware/system services; it does not
+imply compatibility with every title or elimination of all future fallback paths.
+An inspected file is not a playable file. No commercial compatibility claim
+until reproducible testing establishes it.

@@ -109,6 +109,17 @@ class BackendTests(unittest.TestCase):
         with self.assertRaises(b.BackendError):
             b.execute(p)
 
+    def test_macos_rejected_before_execution(self):
+        for provider in ("ctrnative", "nathsou"):
+            with self.subTest(provider=provider):
+                self.args.provider = provider
+                plan = self.plan("Darwin")
+                self.assertFalse(plan["supported_host"])
+                with patch.object(b.subprocess, "run") as run:
+                    with self.assertRaisesRegex(b.BackendError, "Darwin"):
+                        b.execute(plan)
+                    run.assert_not_called()
+
     def test_incompatible_recompiler_rejected(self):
         with patch.object(b.subprocess, "run", return_value=subprocess.CompletedProcess([],2,"","usage: analyze build port")):
             with self.assertRaises(b.BackendError):

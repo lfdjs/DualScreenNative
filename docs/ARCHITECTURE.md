@@ -8,6 +8,10 @@
 - CMake targets and GitHub Actions desktop/Android compile matrix.
 - `tools/backend3ds.py`: a local-only Python subprocess adapter that fingerprints input, checks upstream checkout revisions, validates basic container headers and delegates build/run to CTRNative or Nathan Soufflet's 3dsrecomp. No upstream source or binaries are distributed here.
 
+- `GuestMemory`: a reserved 4 GiB guest address space with explicitly mapped pages and little-endian checked access.
+- `dsn_runtime3ds` (optional): trusted native library loader, ABI and origin fingerprint checks, register context, dispatch and fail-closed callbacks for the pinned multi-jeux ABI 6.
+- `dsn_runtime3ds_probe`: original synthetic execution scenarios, not a general game launcher.
+
 ## Design for future milestones
 
 1. **Input inspection**: distinguish DS and 3DS containers and reject malformed input before invoking a backend. The current inspection is preliminary, not authentication or full format validation.

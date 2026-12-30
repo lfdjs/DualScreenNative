@@ -7,7 +7,7 @@ Executed with GCC 14.2 on Linux x86-64:
 - CLI inspection of dynamically generated synthetic NDS header: passed.
 - Unknown file format rejection, version and backend status: passed.
 
-CMake was not installed locally; CMake configuration and the GitHub Actions desktop / Android compilation matrix have not executed. No Android APK, game runtime, commercial game test or performance result is included.
+CMake was not installed locally at that milestone; desktop and Android builds are configured in GitHub Actions. No Android APK, game runtime, commercial game test or performance result is included.
 
 ## 0.2.0-dev: 3DS interface integration
 
@@ -20,7 +20,19 @@ CMake was not installed locally; CMake configuration and the GitHub Actions desk
   executed here; the machine lacks Rust, Clang, CMake, Ninja and Android NDK.
   The mock test is not an upstream or gameplay test.
 - A CI job is configured to compile the real pinned multi-jeux translator on Linux
-  and probe its usage. Its result is pending until GitHub Actions executes it.
+  and probe its usage. Run 52661716686 completed the real upstream translator smoke step.
 - A real translator smoke test is configured in CI to generate C and compile a
   shared library from a temporary, original, arithmetic-only ARM fixture.
   No guest game or guest runtime is executed by the test.
+
+## 0.3.0-dev: experimental native execution
+
+- GCC 14.2 Linux x86-64: the guest-memory tests and runtime probe compile with
+  strict C++17 warnings; 13 guarded guest-memory checks passed locally.
+- The ABI header is taken from the pinned upstream checkout at build time;
+  no upstream header or generated code is vendored.
+- CI builds the real translator and probe, then executes original ARM code in
+  three generated native libraries across six scenarios (arithmetic, guest
+  memory, SVC stop, budget stop, missing entry, mismatched fingerprint).
+- Consult the latest GitHub Actions run for actual platform and execution
+  results. No commercial games, full kernel services or graphics are tested.

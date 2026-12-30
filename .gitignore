@@ -25,3 +25,8 @@
 *.a
 *.o
 *.apk
+
+__pycache__/
+*.pyc
+/.venv/
+/upstream/

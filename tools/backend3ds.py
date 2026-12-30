@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Local-only adapter for two external 3DS recompilation toolchains."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import struct
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+PINS = {
+    "ctrnative": {
+        "repo": "https://github.com/zeranemesis/ctrnative",
+        "revision": "d6b0851c7017493b4139fcfd7fa0f98da4c9349e",
+        "script": "tools/ctrn.py",
+        "hosts": ("Windows",),
+        "license": "MIT",
+    },
+    "nathsou": {
+        "repo": "https://github.com/nathsou/3dsrecomp",
+        "revision": "1649de2175fb5a83994917f8a9d78e44d27edbd9",
+        "script": "tools/port.py",
+        "hosts": ("Linux", "Darwin"),
+        "license": "EUPL-1.2",
+    },
+}
+CTRN_RECOMP_REV = "f12caa7361279225a78737e27f88e6dc3e505d1e"
+
+
+class BackendError(Exception):
+    pass
+
+
+def tool(path: str, label: str) -> Path:
+    candidate = shutil.which(path)
+    if candidate is None:
+        p = Path(path).expanduser()
+        if not p.is_file():
+            raise BackendError(f"{label} not found: {path}")
+        candidate = str(p)
+    p = Path(candidate).resolve(strict=True)
+    if not p.is_file():
+        raise BackendError(f"{label} is not a file: {p}")
+    # On POSIX fail early when a program is not executable. Python scripts are
+    # passed to sys.executable separately.
+    if os.name != "nt" and not os.access(p, os.X_OK):
+        raise BackendError(f"{label} is not executable: {p}")
+    return p
+
+
+def outside_repository(path: Path, label: str) -> Path:
+    p = path.expanduser().resolve()
+    if p == ROOT or ROOT in p.parents:
+        raise BackendError(f"{label} must be outside the DualScreen Native source tree")
+    return p
+
+
+def read_exact(f, offset: int, length: int, size: int) -> bytes:
+    if offset < 0 or length < 0 or offset > size or length > size - offset:
+        raise BackendError("truncated or out-of-range container header")
+    f.seek(offset)
+    data = f.read(length)
+    if len(data) != length:
+        raise BackendError("truncated container header")
+    return data
+
+
+def inspect_input(path: Path, provider: str) -> str:
+    """Bounded header preflight; this is not executable validation."""
+    suffix = path.suffix.lower()
+    if suffix not in {".3ds", ".cci", ".cxi", ".3dsx"}:
+        raise BackendError("expected a local .3ds/.cci/.cxi (or .3dsx for nathsou)")
+    if not path.is_file():
+        raise BackendError("input must be a regular local file")
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        if suffix == ".3dsx":
+            if provider != "nathsou":
+                raise BackendError("3DSX homebrew is currently routed only to nathsou")
+            h = read_exact(f, 0, 32, size)
+            if h[:4] != b"3DSX":
+                raise BackendError("invalid 3DSX signature")
+            header_size = struct.unpack_from("<H", h, 4)[0]
+            if not 32 <= header_size <= size:
+                raise BackendError("invalid 3DSX header size")
+            return "3DSX"
+        h = read_exact(f, 0, 512, size)
+        if h[0x100:0x104] == b"NCCH":
+            return "NCCH"
+        if h[0x100:0x104] != b"NCSD":
+            raise BackendError("invalid 3DS container signature")
+        start, length = struct.unpack_from("<II", h, 0x120)
+        offset, count = start * 512, length * 512
+        if offset < 512 or count < 512 or offset > size or count > size - offset:
+            raise BackendError("invalid first NCSD partition bounds")
+        partition = read_exact(f, offset, 512, size)
+        if partition[0x100:0x104] != b"NCCH":
+            raise BackendError("first NCSD partition is not NCCH")
+        return "NCSD"
+
+
+def digest_file(path: Path) -> str:
+    before = path.stat()
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(block)
+    after = path.stat()
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise BackendError("input changed during hashing; retry")
+    return digest.hexdigest()
+
+
+def git_output(checkout: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(checkout), *args], capture_output=True, text=True,
+        shell=False, check=False,
+    )
+    if result.returncode:
+        raise BackendError(f"git {args[0]} failed for {checkout}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def checkout_revision(checkout: Path, expected: str) -> str:
+    if re.fullmatch(r"[0-9a-fA-F]{40}", expected) is None:
+        raise BackendError("expected revision must be a full 40-digit git SHA")
+    detected = git_output(checkout, "rev-parse", "HEAD")
+    if detected.lower() != expected.lower():
+        raise BackendError(f"checkout revision {detected} does not match {expected}")
+    if git_output(checkout, "status", "--porcelain", "--untracked-files=no"):
+        raise BackendError("upstream checkout has tracked changes; use a clean dedicated checkout")
+    return detected
+
+
+def probe_recompiler(executable: Path) -> None:
+    """Check the trusted executable's usage, without loading a game."""
+    result = subprocess.run([str(executable)], capture_output=True, text=True,
+                            errors="replace", timeout=15, shell=False, check=False)
+    usage = (result.stdout + result.stderr).lower()
+    if "generate" not in usage or "--hints" not in usage:
+        raise BackendError("incompatible 3dsrecomp executable: CTRNative requires the multi-jeux generate/--hints interface")
+
+
+def recomp_checkout_revision(args) -> str:
+    if not args.recompiler_checkout:
+        raise BackendError("CTRNative requires --recompiler-checkout (pinned multi-jeux fork)")
+    checkout = outside_repository(Path(args.recompiler_checkout), "recompiler checkout")
+    return checkout_revision(checkout, args.recompiler_revision or CTRN_RECOMP_REV)
+
+
+def make_plan(args, host: str | None = None) -> dict:
+    provider = args.provider
+    spec = PINS[provider]
+    host = host or platform.system()
+    checkout = outside_repository(Path(args.checkout), "upstream checkout")
+    script = checkout / spec["script"]
+    if not script.is_file():
+        raise BackendError(f"upstream script missing: {script}")
+    revision = checkout_revision(checkout, args.revision or spec["revision"])
+    supported_host = host in spec["hosts"]
+    recomp_revision = recomp_checkout_revision(args) if provider == "ctrnative" else None
+    if args.operation == "doctor":
+        missing = [x for x in (
+            ("git", "cmake", "ninja", "sh") if provider == "nathsou" else ("git",)
+        ) if shutil.which(x) is None]
+        if provider == "nathsou":
+            if not (shutil.which("clang") or shutil.which("cc")):
+                missing.append("C compiler")
+            if not (shutil.which("clang++") or shutil.which("c++")):
+                missing.append("C++ compiler")
+        if provider == "ctrnative":
+            for field in ("recompiler", "compiler", "host_exe"):
+                value = getattr(args, field)
+                if not value:
+                    missing.append(field)
+                else:
+                    try:
+                        resolved = tool(value, field)
+                        if field == "recompiler":
+                            probe_recompiler(resolved)
+                    except BackendError:
+                        missing.append(field)
+        return {"provider": provider, "revision": revision, "host": host,
+                "supported_host": supported_host, "missing_tools": missing,
+                "recompiler_revision": recomp_revision,
+                "ready_for_attempt": supported_host and not missing,
+                "note": "This does not check all native libraries or game compatibility."}
+    if not args.image:
+        raise BackendError("an input image is required")
+    image = Path(args.image).expanduser().resolve(strict=True)
+    fmt = inspect_input(image, provider)
+    digest = digest_file(image)
+    action = args.action if args.operation == "plan" else args.operation
+    if action not in ("build", "run"):
+        raise BackendError("unsupported action")
+    plan = {
+        "provider": provider, "action": action, "revision": revision,
+        "host": host, "supported_host": supported_host, "input_format": fmt,
+        "image_sha256": digest, "cwd": str(checkout),
+        "note": "Local only. An upstream exit code is not proof of gameplay.",
+    }
+    if provider == "ctrnative":
+        missing = [x for x in ("recompiler", "compiler", "host_exe") if not getattr(args,x)]
+        if missing:
+            raise BackendError("CTRNative requires explicit --recompiler, --compiler, --host-exe")
+        recomp = tool(args.recompiler, "3dsrecomp")
+        compiler = tool(args.compiler, "clang")
+        runtime = tool(args.host_exe, "ctrnative")
+        cache = outside_repository(Path(args.cache), "cache")
+        # Namespace by upstream revision, input, and compiler/runtime bytes:
+        # replacing an executable never silently reuses a different toolchain's cache.
+        tools_id = hashlib.sha256(
+            (digest_file(recomp) + digest_file(compiler) + digest_file(runtime)).encode()
+        ).hexdigest()[:24]
+        cache = cache / provider / revision / recomp_revision / tools_id / digest
+        command = [sys.executable, str(script), str(image), "--3dsrecomp", str(recomp),
+                   "--compiler", str(compiler), "--host", str(runtime), "--cache", str(cache)]
+        if action == "build":
+            command.append("--build-only")
+        plan.update(command=command, cache=str(cache), recompiler=str(recomp),
+                    recompiler_revision=recomp_revision)
+    else:
+        # port.py writes data, generated sources and build products into its
+        # own checkout. Keep that dedicated checkout outside our repository.
+        name = "dsn" + revision[:12] + digest
+        gamedir = checkout / "data" / name
+        binary = checkout / ("build-" + name) / name
+        command = (
+            [sys.executable, str(script), str(image), name]
+            if action == "build" else [str(binary), str(gamedir)]
+        )
+        plan.update(command=command, executable=str(binary), data=str(gamedir))
+    return plan
+
+
+def execute(plan: dict) -> int:
+    if not plan["supported_host"]:
+        raise BackendError(
+            f"{plan['provider']} execution not enabled on {plan['host']}; "
+            "Android is not supported by this adapter yet"
+        )
+    if plan["provider"] == "ctrnative":
+        probe_recompiler(Path(plan["recompiler"]))
+        Path(plan["cache"]).mkdir(parents=True, exist_ok=True)
+    elif plan["action"] == "run":
+        if not Path(plan["executable"]).is_file() or not Path(plan["data"]).is_dir():
+            raise BackendError("nathsou build output not found; build first")
+    result = subprocess.run(plan["command"], cwd=plan["cwd"], shell=False, check=False)
+    if result.returncode:
+        print(f"Upstream exited with {result.returncode}", file=sys.stderr)
+        return result.returncode if result.returncode > 0 else 1
+    if plan["provider"] == "nathsou" and plan["action"] == "build":
+        if not Path(plan["executable"]).is_file() or not Path(plan["data"]).is_dir():
+            raise BackendError("upstream exited successfully but expected build output is missing")
+    # CTRNative controls its own artifact format/cache; the adapter does not
+    # claim artifact validation from a successful exit.
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("operation", choices=("doctor", "plan", "build", "run"))
+    p.add_argument("image", nargs="?")
+    p.add_argument("--action", choices=("build", "run"), default="build",
+                   help="action to plan (no backend execution)")
+    p.add_argument("--provider", choices=PINS, required=True)
+    p.add_argument("--checkout", required=True, help="trusted dedicated upstream git checkout")
+    p.add_argument("--revision", help="explicit alternate full SHA (default is reviewed interface pin)")
+    p.add_argument("--recompiler", help="trusted locally built multi-jeux 3dsrecomp executable")
+    p.add_argument("--recompiler-checkout", help="dedicated zeranemesis/3dsrecomp multi-jeux checkout")
+    p.add_argument("--recompiler-revision", help="alternate full SHA for the multi-jeux fork")
+    p.add_argument("--compiler", help="trusted clang executable")
+    p.add_argument("--host-exe", help="trusted compiled CTRNative host")
+    p.add_argument("--cache", default=str(Path.home() / ".dualscreen-native" / "cache"))
+    return p
+
+
+def main(argv=None) -> int:
+    try:
+        args = parser().parse_args(argv)
+        plan = make_plan(args)
+        if args.operation in ("doctor", "plan"):
+            print(json.dumps(plan, indent=2))
+            return 0 if args.operation == "plan" or plan["ready_for_attempt"] else 1
+        print(json.dumps(plan, indent=2), flush=True)
+        return execute(plan)
+    except (BackendError, OSError, ValueError, subprocess.TimeoutExpired) as e:
+        print(f"3DS backend: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

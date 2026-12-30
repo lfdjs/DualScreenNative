@@ -10,20 +10,20 @@ void region(const char* cpu, const dsn::CodeRegion& r) {
               << " size=" << std::dec << r.size << " bytes\n";
 }
 void usage() {
-    std::cout << "DualScreen Native 0.1.0-dev\n"
+    std::cout << "DualScreen Native 0.2.0-dev\n"
               << "Usage: dsn inspect <local-image> | dsn backends | dsn --version\n"
-              << "Research prototype: metadata inspection only; no game execution.\n";
+              << "C++ CLI: metadata inspection only; see the separate Python 3DS adapter.\n";
 }
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--version") {
-        std::cout << "0.1.0-dev\n"; return 0;
+        std::cout << "0.2.0-dev\n"; return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--help") { usage(); return 0; }
     if (argc == 2 && std::string_view(argv[1]) == "backends") {
         std::cout << "DS: ndsrecomp integration planned (not connected)\n"
-                  << "3DS: 3dsrecomp / CTRNative integration planned (not connected)\n"
-                  << "Graphics: Vulkan backend planned (not implemented)\n";
+                  << "3DS: external adapters available (python tools/backend3ds.py --help)\n"
+                  << "Graphics: delegated to external toolchain; no built-in GPU backend\n";
         return 0;
     }
     if (argc != 3 || std::string_view(argv[1]) != "inspect") {

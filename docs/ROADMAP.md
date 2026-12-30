@@ -4,7 +4,9 @@
 - [x] Preliminary NDS/NCSD/NCCH header identification.
 - [x] Synthetic header regression tests.
 - [x] CI configuration for desktop and Android ARM64 core.
-- [ ] Audit candidate upstream code, legal provenance and licenses; pin compatible revisions.
+- [x] Review 3DS command-line interfaces and license declarations; pin interface revisions.
+- [x] Implement and test local subprocess adapter for CTRNative (Windows) and 3dsrecomp (Linux/macOS).
+- [ ] Complete transitive license review and validate matched upstream binaries from source.
 - [ ] 3DS AOT proof of concept with original homebrew fixture and verified runtime logs.
 - [ ] Port 3DS backend to Android ARM64; assess local toolchain packaging and cache.
 - [ ] Implement frontend with file picker, capability reporting, build logs and dual screen controls.

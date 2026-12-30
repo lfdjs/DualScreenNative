@@ -1,0 +1,83 @@
+# Nintendo 3DS backend (0.2.0-dev)
+
+This is an external-process integration, not a port of either runtime into
+the DualScreen Native executable. Only use a trusted locally obtained image
+you are authorized to process. This project does not provide games, keys,
+firmware, extracted assets, generated game code or compiled game modules.
+
+## Reviewed upstream interfaces
+
+| Upstream | Interface revision | Role | Declared license |
+|---|---|---|---|
+| [CTRNative](https://github.com/zeranemesis/ctrnative/tree/d6b0851c7017493b4139fcfd7fa0f98da4c9349e) | d6b0851c7017493b4139fcfd7fa0f98da4c9349e | Windows host, launcher, PICA200 translation via PicaNative | MIT |
+| [zeranemesis/3dsrecomp (multi-jeux)](https://github.com/zeranemesis/3dsrecomp/tree/f12caa7361279225a78737e27f88e6dc3e505d1e) | f12caa7361279225a78737e27f88e6dc3e505d1e | Fork of Fearkov with generate/--hints/--modules/--code/--romfs-dir interface used by CTRNative | MIT (Cargo.toml) |
+| [Nathan Soufflet/3dsrecomp](https://github.com/nathsou/3dsrecomp/tree/1649de2175fb5a83994917f8a9d78e44d27edbd9) | 1649de2175fb5a83994917f8a9d78e44d27edbd9 | Linux/macOS independent pipeline and runtime | EUPL-1.2 |
+
+CTRNative identifies Fearkov's recompiler as its dependency, but the reviewed
+main-branch revision b06b83319bc8431c2256c5d5ec1176d2c467f12f lacks its required
+`generate` operation. The zeranemesis multi-jeux fork has that operation and the
+extra flags used by CTRNative. Nathan's similarly named project is a separate
+alternative, not a drop-in replacement for the executable. Only the CLI interfaces and license
+declarations were reviewed. Compatibility between actual builds, PicaNative,
+Dawn and transitive dependencies still requires an upstream build audit.
+No upstream source is copied here; MIT applies to our original files only.
+
+## Windows: CTRNative
+
+In a dedicated directory outside DualScreen Native, obtain the official upstream
+sources and check out the listed commits. Build the pinned multi-jeux Rust recompiler and
+CTRNative/PicaNative according to their upstream instructions. Supply the actual
+locally compiled executables plus LLVM clang. The adapter does not install or
+download them.
+
+PowerShell (replace paths with those on your machine):
+```powershell
+python tools/backend3ds.py doctor --provider ctrnative --checkout C:\dev\ctrnative --recompiler-checkout C:\dev\3dsrecomp --recompiler C:\dev\3dsrecomp\target\release\3dsrecomp.exe --compiler "C:\Program Files\LLVM\bin\clang.exe" --host-exe C:\dev\ctrnative\build\ctrnative.exe
+python tools/backend3ds.py plan C:\local\homebrew.cxi --provider ctrnative --checkout C:\dev\ctrnative --recompiler-checkout C:\dev\3dsrecomp --recompiler C:\dev\3dsrecomp\target\release\3dsrecomp.exe --compiler "C:\Program Files\LLVM\bin\clang.exe" --host-exe C:\dev\ctrnative\build\ctrnative.exe
+```
+Change `plan` to `build` to invoke the upstream launcher with `--build-only`,
+or `run` to invoke its normal build-and-launch pipeline. CTRNative may do
+GPU pipeline warm-up during build and may rebuild missing code during runtime.
+A successful exit is not proof of complete AOT coverage or gameplay.
+
+## Linux/macOS: Nathan's 3dsrecomp
+
+Install the dependencies described in the upstream README (C/C++ compiler,
+CMake, Ninja, SDL3, host GPU dependencies, etc.). Use a dedicated clean checkout
+outside this source tree, at the interface revision in the table.
+
+```sh
+python3 tools/backend3ds.py doctor --provider nathsou --checkout ~/dev/3dsrecomp
+python3 tools/backend3ds.py plan ~/local/homebrew.3dsx --provider nathsou --checkout ~/dev/3dsrecomp
+python3 tools/backend3ds.py build ~/local/homebrew.3dsx --provider nathsou --checkout ~/dev/3dsrecomp
+python3 tools/backend3ds.py run ~/local/homebrew.3dsx --provider nathsou --checkout ~/dev/3dsrecomp
+```
+
+The upstream `port.py` builds into its own checkout. Each adapter build name
+includes the checkout revision and input SHA-256, preventing accidental
+reuse for a different input/revision. Do not commit that checkout's generated
+data, code or executables. The adapter accepts `.3dsx` for homebrew but does
+not validate its code. Linux support is gated by OS, not a verified
+architecture/GPU compatibility list.
+
+## Common behavior and limitations
+
+- `doctor` checks selected prerequisites, not all system libraries.
+- `plan` performs basic bounded header checks and SHA-256 fingerprinting and
+  prints an argument vector; it does not execute the backend or create cache data.
+- `build` / `run` execute trusted local upstream programs without a shell.
+- CTRNative cache is external, namespaced by input, launcher revision and hashes
+  of the supplied executable files (not their dependent libraries).
+- CTRNative also checks the recompiler checkout pin and probes executable usage
+  for generate/--hints before execution; this is a capability check, not proof
+  the source tree produced the executable.
+- Use a clean dedicated checkout at the default pin or opt into an explicitly
+  specified full SHA with `--revision`. The pin checks HEAD and tracked changes,
+  not a signature, binary provenance, or a full audit. Review tools before use.
+- The Python wrapper is not a security sandbox. Upstream executes with the
+  local user's permissions. No automatic download, installs or updates.
+- No automatic decryption/key handling. Use prepared local authorized input.
+- Android ARM64 is **not yet enabled** for these adapter execution modes.
+  The portable C++ core cross-build is independent of a working 3DS runtime.
+- No physical device, real game, homebrew execution, or graphics benchmark has
+  been validated. Tests use synthetic container headers and a mock process.

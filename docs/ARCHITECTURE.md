@@ -5,7 +5,8 @@
 - `dsn_core`: dependency-free C++17 library; bounded input-header inspection.
 - `dsn`: minimal command-line interface.
 - `dsn_tests`: original synthetic fixtures and negative tests.
-- CMake targets and proposed GitHub Actions desktop/Android compile matrix.
+- CMake targets and GitHub Actions desktop/Android compile matrix.
+- `tools/backend3ds.py`: a local-only Python subprocess adapter that fingerprints input, checks upstream checkout revisions, validates basic container headers and delegates build/run to CTRNative or Nathan Soufflet's 3dsrecomp. No upstream source or binaries are distributed here.
 
 ## Design for future milestones
 

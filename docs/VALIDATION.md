@@ -60,6 +60,11 @@ CMake was not installed locally at that milestone; desktop and Android builds ar
   only. The GPU itself, actual commercial games, standard graphical homebrew gameplay and commercial
   compatibility remain unvalidated.
 
-- Additional original text-mode game and offscreen PicaNative probe are configured.
-  PicaNative checks are Python tests of guarded memory callback and PPM validation,
-  not actual GPU execution; the local GPU probe requires a trusted host bundle.
+- [Run 52665374245](https://github.com/lfdjs/DualScreenNative/actions/runs/52665374245)
+  at commit `286a54555dda18ddd6f721a7b53d504eb620161e` also passed all four jobs.
+  The real translator emitted and built the original scoring demo, which
+  completed four guest dispatches, produced expected score 2 and made zero
+  interpreter requests. Loaded process and six prior probe scenarios also passed.
+- 29 Python tests passed, including the PicaNative guarded memory callback and
+  synthetic PPM validation. These are not real GPU execution; the local GPU
+  probe requires a trusted host bundle. No commercial input was tested.

@@ -50,3 +50,5 @@ jobs:
       - name: Check real translator CLI capability
         run: |
           python -c "from pathlib import Path; from tools.backend3ds import probe_recompiler; probe_recompiler(Path('upstream/3dsrecomp/target/release/3dsrecomp').resolve())"
+      - name: Recompile original arithmetic-only ARM fixture
+        run: python -m tools.smoke_3ds --recompiler upstream/3dsrecomp/target/release/3dsrecomp

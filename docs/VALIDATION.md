@@ -21,3 +21,6 @@ CMake was not installed locally; CMake configuration and the GitHub Actions desk
   The mock test is not an upstream or gameplay test.
 - A CI job is configured to compile the real pinned multi-jeux translator on Linux
   and probe its usage. Its result is pending until GitHub Actions executes it.
+- A real translator smoke test is configured in CI to generate C and compile a
+  shared library from a temporary, original, arithmetic-only ARM fixture.
+  No guest game or guest runtime is executed by the test.

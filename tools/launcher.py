@@ -55,6 +55,7 @@ class Launcher:
         self.filename = tk.StringVar(value="Nenhum arquivo selecionado")
         self.format_value = tk.StringVar(value="—")
         self.crypto_value = tk.StringVar(value="—")
+        self.exheader_value = tk.StringVar(value="—")
         self.size_value = tk.StringVar(value="—")
         self.program_value = tk.StringVar(value="—")
         self.inspect_hint = tk.StringVar(value="Selecione um arquivo local para verificar o cabeçalho.")
@@ -114,7 +115,7 @@ class Launcher:
 
     def _build(self):
         root = self.root
-        root.title("DualScreen Native — Launcher 0.5.2-dev")
+        root.title("DualScreen Native — Launcher 0.5.3-dev")
         root.configure(bg=BG)
         root.geometry("1160x780")
         root.minsize(1000, 700)
@@ -140,7 +141,7 @@ class Launcher:
         self.label(brand, "Launcher experimental • Nintendo 3DS", color=MUTED, bg=BG, size=10).pack(anchor="w")
         tag = tk.Frame(head, bg=BG)
         tag.pack(side="right")
-        self.label(tag, self.host + "  /  0.5.2-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
+        self.label(tag, self.host + "  /  0.5.3-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
         self.label(tag, "Execução local", color=MUTED, bg=BG, size=9).pack(anchor="e")
 
         main = tk.Frame(root, bg=BG, padx=24)
@@ -211,9 +212,15 @@ class Launcher:
         inspect_head = tk.Frame(inspect,bg=PANEL,padx=16,pady=12)
         inspect_head.grid(row=0,column=0,sticky="ew")
         self.section(inspect_head,"Inspeção do arquivo").pack(side="left")
+        self.exheader_label = self.label(inspect_head, var=self.exheader_value,
+                                         color=MUTED, bg=FIELD, bold=True, size=9,
+                                         padx=9, pady=4)
+        self.exheader_label.pack(side="right")
+        self.label(inspect_head, "ExHeader · SHA-256", color=MUTED, size=9).pack(
+            side="right", padx=8)
         values=tk.Frame(inspect,bg=PANEL,padx=16)
         values.grid(row=1,column=0,sticky="ew")
-        for i,(label,var) in enumerate((("Formato",self.format_value),("Criptografia",self.crypto_value),
+        for i,(label,var) in enumerate((("Formato",self.format_value),("Criptografia declarada",self.crypto_value),
                                        ("Tamanho",self.size_value),("Program / Title ID",self.program_value))):
             values.columnconfigure(i%2,weight=1,uniform="metadata")
             tile=tk.Frame(values,bg=FIELD,padx=10,pady=8)
@@ -301,11 +308,21 @@ class Launcher:
             self.image.set(result)
             self.action("inspect")
 
+    def _set_exheader(self, status=None):
+        color = MUTED
+        if status == "match":
+            color = GREEN
+        elif status in core.EXHEADER_WARNINGS:
+            color = AMBER
+        self.exheader_value.set(core.EXHEADER_LABELS.get(status, "—"))
+        self.exheader_label.configure(fg=color)
+
     def _image_changed(self,*_):
         self.inspection=None
         self.inspected_path=None
         self.filename.set(Path(self.image.get()).name if self.image.get() else "Nenhum arquivo selecionado")
         self.format_value.set("—"); self.crypto_value.set("—")
+        self._set_exheader()
         self.size_value.set("—"); self.program_value.set("—")
         self.inspect_hint.set("Inspecione o cabeçalho antes de recompilar.")
         self.inspect_label.configure(fg=MUTED); self.crypto_label.configure(fg=TEXT)
@@ -373,6 +390,8 @@ class Launcher:
             self.job_detail.set(str(exc))
             return
         self.operation=operation
+        if operation == "inspect":
+            self._set_exheader()
         self.last_result=None
         self.started=time.monotonic()
         self.job_status.set({"probe":"Preparando DSN Probe","inspect":"Inspecionando","doctor":"Verificando","plan":"Planejando",
@@ -437,6 +456,7 @@ class Launcher:
             self.inspection=info
             self.inspected_path=str(path)
             self.format_value.set("3DSX")
+            self._set_exheader(info.get("exheader_status"))
             self.crypto_value.set("Não se aplica")
             self.crypto_label.configure(fg=GREEN)
             self.size_value.set(f"{info['size_bytes']/1024:.1f} KiB")
@@ -468,6 +488,7 @@ class Launcher:
             self.inspection=None
             self.inspected_path=None
             data=result.json_output() if not result.cancelled and result.returncode==0 else None
+            self._set_exheader(data.get("exheader_status") if data else None)
             if data:
                 self.inspection=data
                 self.inspected_path=self.image.get()
@@ -478,7 +499,8 @@ class Launcher:
                 self.program_value.set(data.get("program_id") or data.get("cia_title_id") or "—")
                 ready=data.get("ready_for_attempt")
                 self.crypto_label.configure(fg=GREEN if ready else AMBER)
-                self.inspect_label.configure(fg=GREEN if ready else AMBER)
+                warning = data.get("exheader_status") in core.EXHEADER_WARNINGS
+                self.inspect_label.configure(fg=GREEN if ready and not warning else AMBER)
                 self.inspect_hint.set(core.inspection_message(data))
             else:
                 self.inspect_hint.set("Inspeção incompleta ou inválida; consulte o console.")
@@ -547,6 +569,7 @@ class Launcher:
 
 def smoke_test(root, screenshot=None):
     """Exercise real GUI and CLI inspection with original minimal headers."""
+    import hashlib
     import struct
     with tempfile.TemporaryDirectory(prefix="dsn launcher ") as folder:
         p=Path(folder)/"homebrew de teste.3dsx"
@@ -564,6 +587,7 @@ def smoke_test(root, screenshot=None):
             root.update(); time.sleep(0.02)
         assert app.last_result and app.last_result.returncode==0, "inspection failed"
         assert app.format_value.get()=="3DSX" and app.inspection["ready_for_attempt"]
+        assert app.exheader_value.get()=="Não se aplica"
         assert app.buttons["build"].cget("state")==("normal" if app.host=="Linux" else "disabled")
         # Use the same button and subprocess as a user, with offline retrieval.
         # Stop at inspection here so the smoke test never starts a game.
@@ -578,6 +602,7 @@ def smoke_test(root, screenshot=None):
         assert app.image.get()==str(probe.destination(app.state_dir))
         probe.read_verified(Path(app.image.get()))
         assert app.format_value.get()=="3DSX"
+        assert app.exheader_value.get()=="Não se aplica"
         app.fields["provider"].set("nathsou")
         root.update()
         if screenshot:
@@ -602,10 +627,28 @@ def smoke_test(root, screenshot=None):
         while app.job and time.monotonic()<deadline:
             root.update(); time.sleep(0.02)
         assert app.inspection and not app.inspection["ready_for_attempt"]
+        assert app.exheader_value.get()=="Ausente"
         assert app.buttons["build"].cget("state")=="disabled"
         assert app.buttons["run"].cget("state")=="disabled"
+        raw.extend(bytes(1024))
+        struct.pack_into("<I",raw,0x124,3)
+        struct.pack_into("<I",raw,0x304,3)
+        struct.pack_into("<I",raw,0x380,1024)
+        raw[0x360:0x380]=hashlib.sha256(bytes(1024)).digest()
+        for expected in ("CONFERE", "DIVERGE"):
+            n.write_bytes(raw)
+            app.buttons["inspect"].invoke()
+            deadline=time.monotonic()+12
+            while app.job and time.monotonic()<deadline:
+                root.update(); time.sleep(0.02)
+            assert app.exheader_value.get()==expected
+            assert app.buttons["build"].cget("state")=="disabled"
+            assert app.buttons["run"].cget("state")=="disabled"
+            raw[-1] ^= 1
+        app.image.set(str(p))
+        assert app.exheader_value.get()=="—"
         root.destroy()
-        print("GUI smoke test passed: 3DSX, Probe button, NCSD encryption gate, provider layouts.")
+        print("GUI smoke test passed: 3DSX, Probe, NCSD gate, ExHeader match/mismatch/reset, layouts.")
 
 
 def main():

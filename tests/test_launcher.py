@@ -53,6 +53,19 @@ class LauncherTests(unittest.TestCase):
         data.update(cia_content_encrypted=True, ncch_flags=None)
         self.assertIn("Não foi possível ler o NCCH", launcher.inspection_message(data))
 
+    def test_exheader_diagnosis_is_separate_from_encryption(self):
+        data = dict(input_format="CIA", encryption="encrypted", ready_for_attempt=False,
+                    ncch_flags="0x00", cia_content_encrypted=False, exheader_status="mismatch")
+        message = launcher.inspection_message(data)
+        self.assertIn("NCCH indica criptografia", message)
+        self.assertIn("causa é indeterminada", message)
+        self.assertEqual(launcher.EXHEADER_LABELS["mismatch"], "DIVERGE")
+        data["exheader_status"] = "match"
+        self.assertIn("apenas o ExHeader", launcher.inspection_message(data))
+        self.assertFalse(launcher.can_attempt(data, "nathsou", "Linux"))
+        data.update(ready_for_attempt=True, encryption="plaintext_flag_set", exheader_status="missing_hash")
+        self.assertIn("inconclusiva", launcher.inspection_message(data))
+
     def test_attempt_gate(self):
         for fmt in ("CIA","3DSX"):
             data={"ready_for_attempt":True,"input_format":fmt}

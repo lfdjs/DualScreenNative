@@ -50,7 +50,7 @@ def read_verified(path):
 
 
 def download():
-    request = urllib.request.Request(URL, headers={"User-Agent": "DualScreenNative-Probe/0.5.2"})
+    request = urllib.request.Request(URL, headers={"User-Agent": "DualScreenNative-Probe/0.5.3"})
     with urllib.request.urlopen(request, timeout=10) as response:
         return verify(response.read(SIZE + 1))
 

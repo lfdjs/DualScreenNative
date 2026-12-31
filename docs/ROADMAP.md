@@ -1,6 +1,6 @@
 # Roadmap
 
-## Scope and current milestone (0.5.2-dev)
+## Scope and current milestone (0.5.3-dev)
 
 Official project targets: Linux x86-64, Windows x64 and Android ARM64.
 macOS is out of scope and is not part of the CI matrix or enabled adapters.
@@ -10,6 +10,7 @@ macOS is out of scope and is not part of the CI matrix or enabled adapters.
 - [x] Desktop 3DS launcher prototype with local selection, inspection, configuration, build/run and streaming logs.
 - [x] CIA envelope/TMD inspection and plaintext-only routing to Linux backend.
 - [x] Read-only local encryption flag inspection, program ID and early plaintext-only preflight gate.
+- [x] Bounded ExHeader SHA-256 comparison in the launcher and inspection logs.
 - [x] Review and pin external 3DS command-line interfaces; local subprocess adapters for Windows and Linux.
 - [x] Build pinned multi-jeux translator and generate native libraries from synthetic ARM.
 - [x] Implement guarded guest memory and ABI 6 dispatcher.

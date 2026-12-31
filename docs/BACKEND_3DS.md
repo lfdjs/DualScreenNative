@@ -81,7 +81,7 @@ After upgrading, rebuild once before running. A stale executable still contains
 the old path. Lazy compilation needs clang, even when a different C compiler
 can finish the initial build.
 
-## Standalone image inspection (0.4.2-dev)
+## Standalone image inspection (0.5.3-dev)
 
 ```sh
 python3 tools/backend3ds.py inspect /path/to/local-image.3ds
@@ -99,8 +99,16 @@ clear; `not_applicable` is used for 3DSX. A valid encrypted header produces a
 successful diagnostic command with `ready_for_attempt: false`, not a successful
 build. Unsupported formats or malformed headers produce an error.
 
+The `exheader_status` field compares SHA-256 over the standard 1,024 bytes
+as stored immediately after the NCCH header against the declared digest.
+It reports `match` or `mismatch` only when that region fits within the NCCH
+and the digest is present. Other values are `absent`, `missing_hash`,
+`unsupported_size`, `out_of_bounds`, `unavailable` (encrypted outer CIA)
+and `not_applicable` (3DSX). A mismatch cannot establish its cause. The
+comparison leaves encryption flags and build eligibility unchanged.
+
 The `plan` output includes `input_inspection` and `ready_for_attempt`.
-For encrypted CIA or NCCH inputs, `build` and `run` now stop before hashing the
+For encrypted CIA or NCCH inputs, `build` and `run` stop before hashing the entire
 file or executing an upstream process. This deliberate plaintext-only adapter
 policy does not pass key material or enable upstream automatic decryption.
 Use an authorized local plaintext backup. No files are modified or uploaded.
@@ -127,7 +135,7 @@ commercial CIA execution has not been verified. See
 ## Common behavior and limitations
 
 - `doctor` checks selected prerequisites, not all system libraries.
-- `inspect` checks headers without hashing, changing, or extracting the image.
+- `inspect` checks headers and the ExHeader digest without modifying, extracting or hashing the entire image.
 - `plan` performs basic bounded header checks and SHA-256 fingerprinting and
   prints an argument vector; it does not execute the backend or create cache data.
 - `build` / `run` execute trusted local upstream programs without a shell.

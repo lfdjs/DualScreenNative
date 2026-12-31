@@ -29,25 +29,30 @@ def fixture(path, ncsd=False, encrypted=False):
     return path
 
 
-def cia_fixture(path, outer_encrypted=False, inner_encrypted=False, index=0):
+def cia_fixture(path, outer_encrypted=False, inner_encrypted=False, index=0, exheader=b""):
     # Original header-only test fixture, not an installable CIA.
     header, ticket, tmd = 0x2020, 0x140 + 0x164, 0x140 + 0x9C4 + 0x30
     align = lambda n: (n + 63) & ~63
     tik_off = align(header)
     tmd_off = tik_off + align(ticket)
     content_off = tmd_off + align(tmd)
-    raw = bytearray(content_off + 512)
-    struct.pack_into("<IHHIIIIQ", raw, 0, header, 0, 0, 0, ticket, tmd, 0, 512)
+    content_size = 512 + len(exheader)
+    raw = bytearray(content_off + content_size)
+    struct.pack_into("<IHHIIIIQ", raw, 0, header, 0, 0, 0, ticket, tmd, 0, content_size)
     raw[0x20] = 0x80
     struct.pack_into(">I", raw, tik_off, 0x10004)
     struct.pack_into(">I", raw, tmd_off, 0x10004)
     body = tmd_off + 0x140
     struct.pack_into(">Q", raw, body+0x4C, 0x00040000D5000001)
     struct.pack_into(">H", raw, body+0x9E, 1)
-    struct.pack_into(">IHHQ", raw, body+0x9C4, 1, index, int(outer_encrypted), 512)
+    struct.pack_into(">IHHQ", raw, body+0x9C4, 1, index, int(outer_encrypted), content_size)
     if not outer_encrypted:
         raw[content_off+0x100:content_off+0x104] = b"NCCH"
-        struct.pack_into("<I", raw, content_off+0x104, 1)
+        struct.pack_into("<I", raw, content_off+0x104, content_size // 512)
+        if exheader:
+            struct.pack_into("<I", raw, content_off+0x180, len(exheader))
+            raw[content_off+0x160:content_off+0x180] = hashlib.sha256(exheader).digest()
+            raw[content_off+512:] = exheader
         struct.pack_into("<Q", raw, content_off+0x118, 0x00040000D5000001)
         raw[content_off+0x18F] = 0 if inner_encrypted else 4
     path.write_bytes(raw)
@@ -75,6 +80,68 @@ class BackendTests(unittest.TestCase):
         with patch.object(b, "checkout_revision", side_effect=lambda checkout, expected: expected):
             return b.make_plan(self.args, host)
 
+    def test_exheader_cia_matches_without_overriding_flags(self):
+        path = cia_fixture(self.root/"test.cia", inner_encrypted=True, exheader=bytes(range(256))*4)
+        before = path.read_bytes()
+        with patch.object(b, "digest_file") as full, contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(b.main(["inspect", str(path)]), 0)
+            full.assert_not_called()
+        info = json.loads(out.getvalue())
+        self.assertEqual(info["exheader_status"], "match")
+        self.assertFalse(info["ready_for_attempt"])
+        with self.assertRaises(b.BackendError):
+            b.require_plaintext(info)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_exheader_cia_mismatch_is_diagnostic_only(self):
+        for encrypted in (True, False):
+            with self.subTest(encrypted=encrypted):
+                path = cia_fixture(self.root/"test.cia", inner_encrypted=encrypted, exheader=b"A"*1024)
+                data = bytearray(path.read_bytes())
+                data[-1] ^= 1
+                path.write_bytes(data)
+                info = b.inspect_image(path)
+                self.assertEqual(info["exheader_status"], "mismatch")
+                self.assertEqual(info["ready_for_attempt"], not encrypted)
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_exheader_standard_offsets(self):
+        for ext in ("cxi", "3ds", "cci"):
+            with self.subTest(ext=ext):
+                ncsd = ext != "cxi"
+                path = fixture(self.root/("test."+ext), ncsd=ncsd)
+                raw = bytearray(path.read_bytes())
+                offset = len(raw) - 512
+                if ncsd:
+                    struct.pack_into("<I", raw, 0x124, 4)
+                struct.pack_into("<I", raw, offset+0x104, 4)
+                struct.pack_into("<I", raw, offset+0x180, 1024)
+                raw[offset+0x160:offset+0x180] = hashlib.sha256(b"B"*1024).digest()
+                path.write_bytes(raw + b"B"*1024 + b"C"*512)
+                self.assertEqual(b.inspect_image(path)["exheader_status"], "match")
+
+    def test_exheader_bounds_and_unsupported_sizes(self):
+        path = fixture(self.root/"test.cxi")
+        raw = bytearray(path.read_bytes())
+        raw[0x160:0x180] = hashlib.sha256(bytes(1024)).digest()
+        for length, expected in ((0, "absent"), (0xffffffff, "unsupported_size"),
+                                 (512, "unsupported_size"), (1024, "out_of_bounds")):
+            with self.subTest(length=length):
+                struct.pack_into("<I", raw, 0x180, length)
+                # Bytes beyond the declared NCCH must never be read as ExHeader.
+                path.write_bytes(raw + bytes(1024))
+                with patch.object(b.hashlib, "sha256") as digest:
+                    self.assertEqual(b.inspect_image(path)["exheader_status"], expected)
+                    digest.assert_not_called()
+
+    def test_exheader_missing_hash(self):
+        path = cia_fixture(self.root/"test.cia", exheader=bytes(1024))
+        raw = bytearray(path.read_bytes())
+        offset = len(raw) - 1536
+        raw[offset+0x160:offset+0x180] = bytes(32)
+        path.write_bytes(raw)
+        self.assertEqual(b.inspect_image(path)["exheader_status"], "missing_hash")
+
     def test_cia_plaintext(self):
         path = cia_fixture(self.root/"original fixture.cia")
         report = b.inspect_image(path)
@@ -90,6 +157,7 @@ class BackendTests(unittest.TestCase):
         path = cia_fixture(self.root/"fixture.cia", outer_encrypted=True)
         report = b.inspect_image(path)
         self.assertTrue(report["cia_content_encrypted"])
+        self.assertEqual(report["exheader_status"], "unavailable")
         self.assertIsNone(report["ncch_flags"])
         self.assertFalse(report["ready_for_attempt"])
         self.args.image = str(path)
@@ -235,6 +303,7 @@ class BackendTests(unittest.TestCase):
         raw=bytearray(32);raw[:4]=b"3DSX";struct.pack_into("<H",raw,4,32)
         p.write_bytes(raw)
         report=b.inspect_image(p)
+        self.assertEqual(report["exheader_status"], "not_applicable")
         self.assertEqual(report["encryption"],"not_applicable")
 
     def test_missing_backend_args_clear_error(self):

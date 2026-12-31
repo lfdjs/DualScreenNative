@@ -1,4 +1,4 @@
-# Launcher desktop — 0.5.2-dev
+# Launcher desktop — 0.5.3-dev
 
 Launcher experimental para configurar e operar o adaptador 3DS sem digitar
 comandos repetidamente. Interface em português; Python 3.10+ e Tkinter.
@@ -64,6 +64,26 @@ recompilação usa espaço adicional em `~/.dualscreen-native/cache/nathsou/`.
 O launcher reutiliza a revisão Git local e compartilha o diretório de saves
 com o checkout original. Consulte os [detalhes técnicos](BACKEND_3DS.md).
 
+## Conferência automática do ExHeader
+
+Ao selecionar um arquivo ou clicar em **Inspecionar cabeçalho**, confira
+**ExHeader · SHA-256** no painel **Inspeção do arquivo**. O launcher compara
+o SHA-256 dos 1.024 bytes do ExHeader padrão, como estão no disco, com o
+valor declarado no NCCH. A leitura é local e preserva o arquivo original.
+
+| Resultado | Interpretação |
+| --- | --- |
+| CONFERE | Os 1.024 bytes correspondem ao hash declarado. A verificação não cobre o restante da imagem. |
+| DIVERGE | Os valores diferem. O teste isolado não distingue criptografia, alteração dos dados ou erro de metadados. |
+| Ausente | O NCCH declara tamanho zero para o ExHeader. |
+| Sem hash, Tamanho atípico ou Fora dos limites | Não há como comparar com segurança. |
+| Indisponível | O conteúdo externo do CIA impede a leitura do NCCH. |
+| Não se aplica | O arquivo é um homebrew 3DSX. |
+
+O campo `exheader_status` registra o resultado no log. A indicação de
+**Criptografia declarada** continua independente. A conferência não muda
+a disponibilidade de **Recompilar** e **Executar**.
+
 ## Fluxo
 
 1. Selecione o arquivo local autorizado (.3ds, .cci, .cxi, .cia ou .3dsx).
@@ -103,9 +123,9 @@ xvfb-run -a python3 -m tools.launcher --smoke-test
 
 O teste de interface executa o adaptador de inspeção em cabeçalhos mínimos
 originais sintéticos (não são homebrews executáveis). Confere a mudança de
-layout de provedores, seleção do arquivo e o bloqueio da criptografia. Testes
+layout de provedores, seleção do arquivo, estados do ExHeader e bloqueio por criptografia. Testes
 de subprocesso cobrem logs, cancelamento e vetores de comando com espaços.
-O CI Windows testa a janela real; no Linux também produz uma captura da janela.
+O CI testa a janela no Windows e no Linux e gera uma captura no Linux.
 Nenhum teste de interface comprova gameplay comercial ou compatibilidade GPU.
 
 Nintendo DS e Android continuam no roadmap. CIA e 3DSX estão habilitados

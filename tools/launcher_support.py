@@ -97,7 +97,32 @@ def command_for(operation, image, settings, host=None):
     return cmd
 
 
+EXHEADER_LABELS = {
+    "match": "CONFERE",
+    "mismatch": "DIVERGE",
+    "absent": "Ausente",
+    "unsupported_size": "Tamanho atípico",
+    "out_of_bounds": "Fora dos limites",
+    "missing_hash": "Sem hash",
+    "unavailable": "Indisponível",
+    "not_applicable": "Não se aplica",
+}
+EXHEADER_WARNINGS = {"mismatch", "out_of_bounds", "unsupported_size", "missing_hash"}
+
+
 def inspection_message(info):
+    message = _header_message(info)
+    status = info.get("exheader_status")
+    if status == "mismatch":
+        return message + " O hash do ExHeader diverge. A causa é indeterminada."
+    if status == "match":
+        return message + " A conferência cobre apenas o ExHeader."
+    if status in EXHEADER_WARNINGS:
+        return message + " Verificação do ExHeader inconclusiva."
+    return message
+
+
+def _header_message(info):
     if info.get("ready_for_attempt"):
         return "Cabeçalho permite tentativa. Compatibilidade ainda não verificada."
     if info.get("cia_content_encrypted"):

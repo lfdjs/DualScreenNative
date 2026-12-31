@@ -124,6 +124,24 @@ def inspect_cia(f, size: int) -> tuple[int, int, dict]:
                             "cia_content_encrypted": bool(flags & 1)}
 
 
+def exheader_status(f, h: bytes, offset: int, declared: int) -> str:
+    """Compare only the standard ExHeader region as stored, within the NCCH."""
+    length = struct.unpack_from("<I", h, 0x180)[0]
+    if length == 0:
+        return "absent"
+    if length != 0x400:
+        return "unsupported_size"
+    # The caller already checked that the declared NCCH fits the container.
+    # Bytes of a following CIA content or NCSD partition must never count.
+    if 0x200 + length > declared:
+        return "out_of_bounds"
+    expected = h[0x160:0x180]
+    if not any(expected):
+        return "missing_hash"
+    data = read_exact(f, offset + 0x200, length, offset + declared)
+    return "match" if hashlib.sha256(data).digest() == expected else "mismatch"
+
+
 def inspect_image(path: Path, provider: str | None = None) -> dict:
     """Read only bounded container headers; no keys, extraction or full hash."""
     suffix = path.suffix.lower()
@@ -131,7 +149,8 @@ def inspect_image(path: Path, provider: str | None = None) -> dict:
         raise BackendError("expected a local .3ds/.cci/.cxi (or .cia/.3dsx for nathsou)")
     if not path.is_file():
         raise BackendError("input must be a regular local file")
-    note = "Header-only preflight. No payload, signature, integrity or gameplay validation."
+    note = ("Header inspection only. ExHeader SHA-256 checks stored bytes when available. "
+            "It cannot establish encryption, authenticity or whole-image integrity.")
     with path.open("rb") as f:
         size = os.fstat(f.fileno()).st_size
         if suffix == ".3dsx":
@@ -144,6 +163,7 @@ def inspect_image(path: Path, provider: str | None = None) -> dict:
             if not 32 <= header_size <= size:
                 raise BackendError("invalid 3DSX header size")
             return {"input_format": "3DSX", "size_bytes": size, "header_valid": True,
+                    "exheader_status": "not_applicable",
                     "encryption": "not_applicable", "ncch_flags": None,
                     "program_id": None, "ready_for_attempt": True, "note": note}
         extra = {}
@@ -155,6 +175,7 @@ def inspect_image(path: Path, provider: str | None = None) -> dict:
             offset, count, extra = inspect_cia(f, size)
             if extra["cia_content_encrypted"]:
                 return {**extra, "input_format": fmt, "size_bytes": size,
+                        "exheader_status": "unavailable",
                         "header_valid": True, "ncch_offset": offset,
                         "ncch_size_bytes": None, "ncch_flags": None, "program_id": None,
                         "encryption": "encrypted", "ready_for_attempt": False, "note": note}
@@ -190,6 +211,7 @@ def inspect_image(path: Path, provider: str | None = None) -> dict:
         no_crypto = bool(flags & 0x04)
         program_id = struct.unpack_from("<Q", h, 0x118)[0]
         return {**extra, "input_format": fmt, "size_bytes": size, "header_valid": True,
+                "exheader_status": exheader_status(f, h, offset, declared),
                 "ncch_offset": offset, "ncch_size_bytes": declared,
                 "ncch_flags": f"0x{flags:02X}", "program_id": f"{program_id:016X}",
                 "encryption": "plaintext_flag_set" if no_crypto else "encrypted",

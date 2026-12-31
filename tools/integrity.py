@@ -66,7 +66,10 @@ def inspect(path, progress, stop):
         row["NCCH_declara"] = "Indisponível"
         row["CIA"] = "Criptografia externa declarada"
     with path.open("rb") as f:
-        if _stamp(before) != _stamp(os.fstat(f.fileno())) or size != before.st_size:
+        # On Windows the path and descriptor APIs can report different file
+        # identifiers. Compare each API to its own initial snapshot.
+        opened = os.fstat(f.fileno())
+        if size != before.st_size or size != opened.st_size or _stamp(path.stat()) != _stamp(before):
             raise ValueError("Arquivo alterado durante a leitura")
         tmd = _tmd(f, size, row) if row["Formato"] == "CIA" else None
         if tmd:
@@ -90,7 +93,7 @@ def inspect(path, progress, stop):
             progress(pos, size)
         if stop():
             raise Cancelled
-        if _stamp(before) != _stamp(os.fstat(f.fileno())) or _stamp(before) != _stamp(path.stat()):
+        if _stamp(opened) != _stamp(os.fstat(f.fileno())) or _stamp(before) != _stamp(path.stat()):
             raise ValueError("Arquivo alterado durante a leitura")
     if tmd:
         content = digests.pop("Conteudo", None) or digests["NCCH"]

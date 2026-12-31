@@ -667,6 +667,7 @@ def smoke_test(root, screenshot=None):
             root.update(); time.sleep(0.02)
         assert not dialog.running and len(dialog.rows)==2
         first, other = dialog.rows
+        assert "Erro" not in first and "Erro" not in other, dialog.rows
         assert first["Grupo_NCCH"] == other["Grupo_NCCH"]
         assert first["Grupo_Arquivo"] != other["Grupo_Arquivo"]
         assert first["ExHeader"] == "DIVERGE"

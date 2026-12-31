@@ -165,6 +165,16 @@ class IntegrityTests(unittest.TestCase):
             integrity.compare([self.cia], lambda *v: events.append(v), lambda: len(events)>1)
         self.assertTrue(all(event[0]=="progress" for event in events))
 
+    def test_path_and_descriptor_can_use_different_file_ids(self):
+        original = os.fstat
+        def descriptor_stat(fd):
+            from types import SimpleNamespace
+            s = original(fd)
+            return SimpleNamespace(st_dev=0, st_ino=0, st_size=s.st_size,
+                                   st_mtime_ns=s.st_mtime_ns, st_ctime_ns=s.st_ctime_ns)
+        with patch.object(os, "fstat", descriptor_stat):
+            self.assertEqual(self.rows(self.cia)[0]["TMD_conteudo_0"], "CONFERE")
+
     def test_changed_file_invalidates_hashes(self):
         def changed(pos, size):
             with self.cia.open("ab") as f:

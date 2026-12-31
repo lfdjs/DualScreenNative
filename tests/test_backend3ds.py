@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from tools import backend3ds as b
+from tools import integrity
 
 
 def fixture(path, ncsd=False, encrypted=False):
@@ -57,6 +58,130 @@ def cia_fixture(path, outer_encrypted=False, inner_encrypted=False, index=0, exh
         raw[content_off+0x18F] = 0 if inner_encrypted else 4
     path.write_bytes(raw)
     return path
+
+
+class IntegrityTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="DSN private ")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.cia = cia_fixture(self.root/"private.cia", inner_encrypted=True, exheader=b"x"*1024)
+        self.raw = bytearray(self.cia.read_bytes())
+        self.start, _, _, self.body = b.cia_layout(io.BytesIO(self.raw), len(self.raw))
+        self.records = self.body + 196 + 64*36
+        self.raw[-1] ^= 1
+        self.seal_fixture()
+
+    def seal_fixture(self):
+        sha = lambda data: hashlib.sha256(data).digest()
+        table = self.body + 196
+        self.raw[self.records+16:self.records+48] = sha(self.raw[self.start:])
+        struct.pack_into(">HH", self.raw, table, 0, 1)
+        self.raw[table+4:table+36] = sha(self.raw[self.records:self.records+48])
+        self.raw[table-32:table] = sha(self.raw[table:self.records])
+        self.cia.write_bytes(self.raw)
+
+    def rows(self, *paths):
+        rows = []
+        def collect(kind, index, value):
+            if kind == "row":
+                self.assertEqual(index, len(rows))
+                rows.append(value)
+        integrity.compare(paths, collect, lambda: False)
+        return rows
+
+    def test_comparison_across_containers_and_missing_input(self):
+        prefix = bytearray(512)
+        prefix[256:260] = b"NCSD"
+        struct.pack_into("<II", prefix, 288, 1, 3)
+        short = self.root/"short.3ds"
+        full = self.root/"another copy.3ds"
+        original = self.raw[self.start:]
+        original[-1] ^= 1
+        short.write_bytes(prefix+original)
+        full.write_bytes(short.read_bytes()+bytes(512))
+        a, missing, b1, b2 = self.rows(self.cia, self.root/"lost.cia", full, short)
+        for key in ("TMD_conteudo_0", "TMD_tabela", "TMD_registros"):
+            self.assertEqual(a[key], "CONFERE")
+        self.assertEqual(a["ExHeader"], "DIVERGE")
+        self.assertIn("Erro", missing)
+        self.assertEqual(b1["ExHeader"], "CONFERE")
+        self.assertEqual(b1["NCCH_declara"], "Criptografia")
+        for key in ("Grupo_ExHeader", "Grupo_NCCH"):
+            self.assertEqual(b1[key], b2[key])
+            self.assertNotEqual(a[key], b1[key])
+        self.assertNotEqual(b1["Grupo_Arquivo"], b2["Grupo_Arquivo"])
+        self.assertEqual(self.rows(full)[0]["Grupo_NCCH"], 1)
+        text = integrity.report([a, missing, b1, b2])
+        self.assertIn("[Item 4]", text)
+        self.assertNotIn("private", text)
+        self.assertNotIn(str(self.root), text)
+        self.assertNotIn(hashlib.sha256(self.raw).hexdigest(), text)
+        self.assertEqual(self.cia.read_bytes(), self.raw)
+
+    def test_independent_tmd_checks(self):
+        for pos, key in ((-1,"TMD_conteudo_0"), (self.records,"TMD_registros"),
+                         (self.records-1,"TMD_tabela")):
+            with self.subTest(key=key):
+                raw = self.raw.copy()
+                raw[pos] ^= 1
+                self.cia.write_bytes(raw)
+                row = self.rows(self.cia)[0]
+                self.assertEqual(row[key], "DIVERGE")
+                self.assertEqual(sum(v=="DIVERGE" for k,v in row.items() if k.startswith("TMD")), 1)
+
+    def test_tmd_content_can_include_padding(self):
+        self.raw.extend(bytes(512))
+        struct.pack_into("<Q", self.raw, 24, 2048)
+        struct.pack_into(">Q", self.raw, self.records+8, 2048)
+        self.seal_fixture()
+        self.assertEqual(self.rows(self.cia)[0]["TMD_conteudo_0"], "CONFERE")
+
+    def test_encrypted_outer_cia_and_homebrew(self):
+        outer = cia_fixture(self.root/"outer.cia", outer_encrypted=True)
+        probe = self.root/"test.3dsx"
+        probe.write_bytes(b"3DSX"+bytes([32])+bytes(27))
+        a, h = self.rows(outer, probe)
+        self.assertEqual(a["TMD_conteudo_0"], "Indisponível")
+        self.assertEqual(a["ExHeader"], "Indisponível")
+        self.assertEqual(h["ExHeader"], "Não se aplica")
+        for row in (a,h):
+            self.assertNotIn("Grupo_NCCH", row)
+            self.assertIn("Grupo_Arquivo", row)
+
+    def test_invalid_file_isolated_and_tmd_bounds(self):
+        self.raw[self.body+196:self.body+200] = bytes.fromhex("0000ffff")
+        self.cia.write_bytes(self.raw)
+        bad = self.root/"broken.cxi"
+        bad.write_bytes(bytes(10))
+        a, b1 = self.rows(bad, self.cia)
+        self.assertIn("Erro", a)
+        self.assertEqual(b1["TMD_registros"], "INCONCLUSIVO")
+        self.assertEqual(b1["Grupo_Arquivo"], 1)
+
+    def test_cancel_does_not_publish_partial_rows(self):
+        events = []
+        with self.assertRaises(integrity.Cancelled):
+            integrity.compare([self.cia], lambda *v: events.append(v), lambda: len(events)>1)
+        self.assertTrue(all(event[0]=="progress" for event in events))
+
+    def test_changed_file_invalidates_hashes(self):
+        def changed(pos, size):
+            with self.cia.open("ab") as f:
+                f.write(b"changed")
+        with self.assertRaisesRegex(ValueError, "alterado"):
+            integrity.inspect(self.cia, changed, lambda: False)
+
+    def test_multiple_chunks_and_exact_regions(self):
+        path = self.root/"test.cxi"
+        raw = self.raw[self.start:] + bytes(1048576)
+        struct.pack_into("<I", raw, 260, len(raw)//512)
+        path.write_bytes(raw + b"tail")
+        steps = []
+        _, hashes = integrity.inspect(path, lambda n, total: steps.append(n), lambda: False)
+        self.assertGreater(len(steps), 1)
+        self.assertEqual(hashes["NCCH"], hashlib.sha256(raw).digest())
+        self.assertEqual(hashes["Arquivo"], hashlib.sha256(raw+b"tail").digest())
 
 
 class BackendTests(unittest.TestCase):

@@ -11,11 +11,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 from tools import launcher_support as core
 from tools import probe_runner as probe
+from tools.integrity_window import IntegrityWindow
 
 
 BG = "#101720"
@@ -115,7 +117,7 @@ class Launcher:
 
     def _build(self):
         root = self.root
-        root.title("DualScreen Native — Launcher 0.5.3-dev")
+        root.title("DualScreen Native — Launcher 0.5.4-dev")
         root.configure(bg=BG)
         root.geometry("1160x780")
         root.minsize(1000, 700)
@@ -141,7 +143,7 @@ class Launcher:
         self.label(brand, "Launcher experimental • Nintendo 3DS", color=MUTED, bg=BG, size=10).pack(anchor="w")
         tag = tk.Frame(head, bg=BG)
         tag.pack(side="right")
-        self.label(tag, self.host + "  /  0.5.3-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
+        self.label(tag, self.host + "  /  0.5.4-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
         self.label(tag, "Execução local", color=MUTED, bg=BG, size=9).pack(anchor="e")
 
         main = tk.Frame(root, bg=BG, padx=24)
@@ -176,6 +178,8 @@ class Launcher:
         self.label(body, ".3ds  .cci  .cxi  .cia  .3dsx", color=MUTED, size=9).pack(anchor="w")
         self.button(body, "file", "Selecionar arquivo", self.choose_image, True).pack(fill="x", pady=(9, 7))
         self.button(body, "inspect", "Inspecionar cabeçalho", lambda: self.action("inspect")).pack(fill="x")
+        self.button(body, "integrity", "Diagnóstico aprofundado",
+                    self.diagnose).pack(fill="x", pady=(7,0))
         self.button(body, "probe", "Baixar e testar homebrew",
                     lambda: self.action("probe")).pack(fill="x", pady=(7,0))
         tk.Frame(body, height=1, bg=EDGE).pack(fill="x", pady=13)
@@ -308,6 +312,13 @@ class Launcher:
             self.image.set(result)
             self.action("inspect")
 
+    def diagnose(self):
+        if self.job:
+            return
+        theme = SimpleNamespace(bg=BG, panel=PANEL, text=TEXT, muted=MUTED, accent=ACCENT,
+                                font=FONT, amber=AMBER, red=RED)
+        self.diagnostics = IntegrityWindow(self, theme)
+
     def _set_exheader(self, status=None):
         color = MUTED
         if status == "match":
@@ -357,7 +368,7 @@ class Launcher:
         allowed=allowed and self.inspected_path==self.image.get()
         for key in ("plan","build","run"):
             self.buttons[key].configure(state="normal" if allowed and not busy else "disabled")
-        for key in ("file","probe","doctor","save"):
+        for key in ("file","integrity","probe","doctor","save"):
             self.buttons[key].configure(state="disabled" if busy else "normal")
         self.buttons["inspect"].configure(state="normal" if self.image.get() and not busy else "disabled")
         self.buttons["cancel"].configure(state="normal" if busy else "disabled")
@@ -605,8 +616,6 @@ def smoke_test(root, screenshot=None):
         assert app.exheader_value.get()=="Não se aplica"
         app.fields["provider"].set("nathsou")
         root.update()
-        if screenshot:
-            subprocess.run(["scrot","-o",str(screenshot)],check=True)
         if app.host=="Linux":
             app.fields["checkout"].set(str(Path(folder)/"absent checkout"))
             app.buttons["probe"].invoke()
@@ -645,10 +654,41 @@ def smoke_test(root, screenshot=None):
             assert app.buttons["build"].cget("state")=="disabled"
             assert app.buttons["run"].cget("state")=="disabled"
             raw[-1] ^= 1
+        # Two containers, same program, independent of the main inspection gate.
+        import unittest.mock as mock
+        second=Path(folder)/"Cópia curta.3ds"
+        second.write_bytes(n.read_bytes() + bytes(512))
+        app.buttons["integrity"].invoke()
+        dialog = app.diagnostics
+        dialog.add([second, second])
+        dialog.start_btn.invoke()
+        deadline=time.monotonic()+12
+        while dialog.running and time.monotonic()<deadline:
+            root.update(); time.sleep(0.02)
+        assert not dialog.running and len(dialog.rows)==2
+        first, other = dialog.rows
+        assert first["Grupo_NCCH"] == other["Grupo_NCCH"]
+        assert first["Grupo_Arquivo"] != other["Grupo_Arquivo"]
+        assert first["ExHeader"] == "DIVERGE"
+        assert dialog.tree.set("1", "Grupo_NCCH") == "1"
+        target = Path(folder)/"report.txt"
+        with mock.patch.object(filedialog, "asksaveasfilename", return_value=str(target)):
+            dialog.export_btn.invoke()
+        report = target.read_text(encoding="utf-8")
+        assert "[Item 2]" in report and second.name not in report
+        root.update()
+        if screenshot:
+            subprocess.run(["scrot","-o",str(screenshot)],check=True)
+        dialog.tree.selection_set("1")
+        dialog.remove()
+        assert dialog.paths == [n] and dialog.rows == [None]
+        dialog.close()
+        assert app.buttons["build"].cget("state")=="disabled"
+        assert app.image.get()==str(n)
         app.image.set(str(p))
         assert app.exheader_value.get()=="—"
         root.destroy()
-        print("GUI smoke test passed: 3DSX, Probe, NCSD gate, ExHeader match/mismatch/reset, layouts.")
+        print("GUI smoke test passed: 3DSX, Probe, NCSD gate, ExHeader, comparison and report export.")
 
 
 def main():

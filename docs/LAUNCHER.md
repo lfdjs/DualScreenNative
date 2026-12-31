@@ -1,4 +1,4 @@
-# Launcher desktop — 0.5.3-dev
+# Launcher desktop — 0.5.4-dev
 
 Launcher experimental para configurar e operar o adaptador 3DS sem digitar
 comandos repetidamente. Interface em português; Python 3.10+ e Tkinter.
@@ -83,6 +83,37 @@ valor declarado no NCCH. A leitura é local e preserva o arquivo original.
 O campo `exheader_status` registra o resultado no log. A indicação de
 **Criptografia declarada** continua independente. A conferência não muda
 a disponibilidade de **Recompilar** e **Executar**.
+
+## Diagnóstico aprofundado
+
+1. Abra **Diagnóstico aprofundado** na coluna esquerda. Se já houver um
+   arquivo selecionado, ele será o primeiro item.
+2. Use **Adicionar arquivos** quantas vezes precisar, inclusive em pastas
+   diferentes. **Remover da lista** preserva os arquivos no disco. Selecione
+   uma linha para conferir o caminho local e o ID disponível.
+3. Clique em **Analisar**. A janela mostra o progresso de cada item.
+   A leitura integral pode demorar. **Parar** preserva as linhas concluídas.
+   Um arquivo inválido ou ausente não interrompe os demais.
+4. Use **Exportar relatório** para criar um novo arquivo de texto. Os itens
+   seguem a ordem da tabela e incluem IDs de programa quando disponíveis.
+   O relatório omite nomes, caminhos e hashes completos.
+
+| Coluna | O que verificar |
+| --- | --- |
+| NCCH declara | Indicação de criptografia do cabeçalho interno. |
+| ExHeader | Comparação dos 1.024 bytes com o hash declarado. |
+| TMD · 0 | Conteúdo principal do CIA em relação ao hash do registro zero. |
+| Tabela | Tabela de informações do TMD em relação ao hash do cabeçalho do TMD. |
+| Registros | Grupo que contém o registro zero em relação ao hash da tabela. |
+| G. ExH, G. NCCH, G. arq. | Grupos do ExHeader, do programa interno e do arquivo completo, respectivamente. |
+
+Compare os grupos apenas na mesma coluna e execução. Dois arquivos podem
+ter o mesmo grupo de NCCH e grupos diferentes de arquivo completo. Nesse
+caso, o programa comparado é igual e os arquivos diferem fora dele.
+O traço indica que a medição não está disponível ou não se aplica.
+Os hashes do TMD são referências internas. A análise não autentica o
+pacote nem determina a causa de uma divergência. Um resultado **CONFERE**
+no ExHeader não libera a recompilação quando o NCCH declara criptografia.
 
 ## Fluxo
 

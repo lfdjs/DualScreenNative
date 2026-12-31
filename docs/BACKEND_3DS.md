@@ -81,7 +81,7 @@ After upgrading, rebuild once before running. A stale executable still contains
 the old path. Lazy compilation needs clang, even when a different C compiler
 can finish the initial build.
 
-## Standalone image inspection (0.5.3-dev)
+## Standalone image inspection (0.5.4-dev)
 
 ```sh
 python3 tools/backend3ds.py inspect /path/to/local-image.3ds
@@ -106,6 +106,14 @@ and the digest is present. Other values are `absent`, `missing_hash`,
 `unsupported_size`, `out_of_bounds`, `unavailable` (encrypted outer CIA)
 and `not_applicable` (3DSX). A mismatch cannot establish its cause. The
 comparison leaves encryption flags and build eligibility unchanged.
+
+The optional [desktop comparison](LAUNCHER.md#diagnóstico-aprofundado) runs
+separately from quick inspection. It reads the selected files in bounded
+chunks, calculates whole-file and region groups, and checks CIA metadata
+and content index zero against internal TMD digests. Outer encryption
+makes the content comparison unavailable. Groups are local to each run.
+Changing an input during reading invalidates its results. No signature
+verification, key handling or dispatch changes are involved.
 
 The `plan` output includes `input_inspection` and `ready_for_attempt`.
 For encrypted CIA or NCCH inputs, `build` and `run` stop before hashing the entire

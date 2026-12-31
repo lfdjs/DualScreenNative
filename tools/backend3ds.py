@@ -74,6 +74,11 @@ def read_exact(f, offset: int, length: int, size: int) -> bytes:
 
 
 def inspect_cia(f, size: int) -> tuple[int, int, dict]:
+    offset, length, info, _ = cia_layout(f, size)
+    return offset, length, info
+
+
+def cia_layout(f, size: int) -> tuple[int, int, dict, int]:
     """Read the CIA envelope and first TMD record, matching the pinned backend.
     No ticket keys, signature checks, decryption or extraction are performed.
     """
@@ -121,7 +126,7 @@ def inspect_cia(f, size: int) -> tuple[int, int, dict]:
         raise BackendError("invalid CIA metadata bounds")
     return offset, length, {"cia_title_id": f"{title_id:016X}",
                             "cia_content_count": count, "cia_content_index": index,
-                            "cia_content_encrypted": bool(flags & 1)}
+                            "cia_content_encrypted": bool(flags & 1)}, body
 
 
 def exheader_status(f, h: bytes, offset: int, declared: int) -> str:

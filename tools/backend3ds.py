@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = {
@@ -260,6 +261,68 @@ def recomp_checkout_revision(args) -> str:
     return checkout_revision(checkout, args.recompiler_revision or CTRN_RECOMP_REV)
 
 
+def lazy_path_ok(path: Path) -> bool:
+    # The pinned runtime embeds the absolute CMake source directory in
+    # shell arguments and stores the lazy output basename in char[256].
+    return (re.fullmatch(r"[A-Za-z0-9_./+-]+", str(path)) is not None
+            and len(os.fsencode(path)) + len("/build/lazy/lazy_ffffffff") < 256)
+
+
+def linux_workspace(source: Path, revision: str, cache: Path) -> Path:
+    """Choose a stable source/build root. This step is read-only, even for plan."""
+    if lazy_path_ok(source):
+        return source
+    token = hashlib.sha256(os.fsencode(source) + b"\0" + revision.encode()).hexdigest()[:20]
+    base = outside_repository(cache, "Linux backend cache")
+    root = base / "nathsou" / ("linux-" + token)
+    if root.is_symlink() or root.resolve() != root or not lazy_path_ok(root):
+        raise BackendError("Linux lazy build needs a short cache path without spaces or special "
+                           "characters. Set --cache to a suitable local directory.")
+    if source in root.parents or root in source.parents or source == root:
+        raise BackendError("Linux backend cache must be separate from the original checkout")
+    return root
+
+
+def prepare_linux_workspace(plan: dict) -> None:
+    """Materialize just the verified local commit, never copy user images or builds."""
+    source = Path(plan["source_checkout"])
+    root = Path(plan["cwd"])
+    revision = plan["revision"]
+    checkout_revision(source, revision)
+    if root.is_symlink() or root.resolve() != root or not lazy_path_ok(root):
+        raise BackendError("unsafe Linux backend workspace path")
+    if not root.exists():
+        if plan["action"] != "build":
+            raise BackendError("New Linux workspace required. Click Recompilar before Executar.")
+        root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root.parent, prefix=".dsn-") as temp:
+            stage = Path(temp) / "src"
+            stage.mkdir(mode=0o700)
+            git_output(stage, "init", "--quiet")
+            git_output(stage, "fetch", "--quiet", "--depth=1", "--no-tags",
+                       "--no-recurse-submodules", "--", str(source), revision)
+            git_output(stage, "checkout", "--quiet", "--detach", revision)
+            checkout_revision(stage, revision)
+            # Keep the same saves, runtime-discovered functions and optional
+            # system archives. Other generated files get a fresh CMake cache.
+            for name in ("save", "system_archives"):
+                shared = source / name
+                if not (stage / name).exists() and not (stage / name).is_symlink():
+                    if name == "save":
+                        shared.mkdir(exist_ok=True)
+                    if shared.is_dir():
+                        (stage / name).symlink_to(shared, target_is_directory=True)
+            try:
+                stage.rename(root)
+            except OSError:
+                if not root.is_dir():
+                    raise
+    if not (root / ".git").is_dir() or (root / ".git").is_symlink():
+        raise BackendError("invalid managed Linux workspace; choose another --cache directory")
+    checkout_revision(root, revision)
+    print(f"[DSN] Diretório compatível com recompilação sob demanda: {root}", flush=True)
+
+
 def make_plan(args, host: str | None = None) -> dict:
     if not args.provider or not args.checkout:
         raise BackendError("--provider and --checkout are required for doctor/plan/build/run")
@@ -273,6 +336,10 @@ def make_plan(args, host: str | None = None) -> dict:
     revision = checkout_revision(checkout, args.revision or spec["revision"])
     supported_host = host in spec["hosts"]
     recomp_revision = recomp_checkout_revision(args) if provider == "ctrnative" else None
+    workspace = checkout
+    if (provider == "nathsou" and host == "Linux"
+            and (checkout / "runtime" / "core.cpp").is_file()):
+        workspace = linux_workspace(checkout, revision, Path(args.cache))
     if args.operation == "doctor":
         missing = [x for x in (
             ("git", "cmake", "ninja", "sh") if provider == "nathsou" else ("git",)
@@ -295,6 +362,7 @@ def make_plan(args, host: str | None = None) -> dict:
                     except BackendError:
                         missing.append(field)
         return {"provider": provider, "revision": revision, "host": host,
+                "build_workspace": str(workspace), "managed_workspace": workspace != checkout,
                 "supported_host": supported_host, "missing_tools": missing,
                 "recompiler_revision": recomp_revision,
                 "ready_for_attempt": supported_host and not missing,
@@ -339,8 +407,12 @@ def make_plan(args, host: str | None = None) -> dict:
         plan.update(command=command, cache=str(cache), recompiler=str(recomp),
                     recompiler_revision=recomp_revision)
     else:
-        # port.py writes data, generated sources and build products into its
-        # own checkout. Keep that dedicated checkout outside our repository.
+        if workspace != checkout:
+            plan.update(source_checkout=str(checkout), cwd=str(workspace))
+            checkout = workspace
+            script = checkout / spec["script"]
+        # The source root is embedded in the binary by CMake. Never reuse
+        # a binary built with an incompatible path, including on manual run.
         name = "dsn" + revision[:12] + digest
         gamedir = checkout / "data" / name
         binary = checkout / ("build-" + name) / name
@@ -359,6 +431,8 @@ def execute(plan: dict) -> int:
             "supported desktop hosts: " + ", ".join(PINS[plan["provider"]]["hosts"])
         )
     require_plaintext(plan["input_inspection"])
+    if plan["provider"] == "nathsou" and "source_checkout" in plan:
+        prepare_linux_workspace(plan)
     if plan["provider"] == "ctrnative":
         probe_recompiler(Path(plan["recompiler"]))
         Path(plan["cache"]).mkdir(parents=True, exist_ok=True)

@@ -97,6 +97,18 @@ def command_for(operation, image, settings, host=None):
     return cmd
 
 
+def inspection_message(info):
+    if info.get("ready_for_attempt"):
+        return "Cabeçalho permite tentativa. Compatibilidade ainda não verificada."
+    if info.get("cia_content_encrypted"):
+        return "O conteúdo principal do CIA indica criptografia. Não foi possível ler o NCCH."
+    if info.get("encryption") == "encrypted":
+        prefix = "CIA externo aberto. " if info.get("input_format") == "CIA" else ""
+        return (prefix + f"NCCH indica criptografia (flags {info.get('ncch_flags')}). "
+                "Recompilação bloqueada.")
+    return "Inspeção não aprovada. Confira os detalhes no console."
+
+
 def can_attempt(inspection, provider, host=None):
     if not inspection or not inspection.get("ready_for_attempt"):
         return False

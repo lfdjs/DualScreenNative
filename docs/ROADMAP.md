@@ -1,6 +1,6 @@
 # Roadmap
 
-## Scope and current milestone (0.5.1-dev)
+## Scope and current milestone (0.5.2-dev)
 
 Official project targets: Linux x86-64, Windows x64 and Android ARM64.
 macOS is out of scope and is not part of the CI matrix or enabled adapters.

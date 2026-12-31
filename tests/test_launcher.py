@@ -45,6 +45,14 @@ class LauncherTests(unittest.TestCase):
         cmd=launcher.command_for("doctor","",launcher.defaults("Linux"),"Linux")
         self.assertEqual(cmd[3],"doctor")
 
+    def test_distinguish_outer_and_inner_cia_encryption(self):
+        data = dict(input_format="CIA", encryption="encrypted", ready_for_attempt=False,
+                    ncch_flags="0x00", cia_content_encrypted=False)
+        self.assertIn("NCCH indica criptografia", launcher.inspection_message(data))
+        self.assertIn("0x00", launcher.inspection_message(data))
+        data.update(cia_content_encrypted=True, ncch_flags=None)
+        self.assertIn("Não foi possível ler o NCCH", launcher.inspection_message(data))
+
     def test_attempt_gate(self):
         for fmt in ("CIA","3DSX"):
             data={"ready_for_attempt":True,"input_format":fmt}

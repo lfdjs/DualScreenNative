@@ -1,4 +1,4 @@
-# Launcher desktop — 0.5.1-dev
+# Launcher desktop — 0.5.2-dev
 
 Launcher experimental para configurar e operar o adaptador 3DS sem digitar
 comandos repetidamente. Interface em português; Python 3.10+ e Tkinter.
@@ -54,6 +54,15 @@ baixar o ZIP de uma execução do Actions ou fazer login no GitHub.
   sem erro não comprova a renderização. Consulte o [guia](HOMEBREW_3DS.md).
 - No Windows ou com outro provedor, **Baixar e inspecionar homebrew** termina
   após conferir o arquivo. O backend CTRNative atual não recebe 3DSX.
+
+## Pastas com espaços no Linux
+
+Na versão 0.5.2, mantenha a pasta configurada e repita **Baixar e testar
+homebrew**. Para outro arquivo, escolha **Recompilar** antes de **Executar**.
+O executável anterior conserva o caminho usado pelo CMake. A primeira
+recompilação usa espaço adicional em `~/.dualscreen-native/cache/nathsou/`.
+O launcher reutiliza a revisão Git local e compartilha o diretório de saves
+com o checkout original. Consulte os [detalhes técnicos](BACKEND_3DS.md).
 
 ## Fluxo
 

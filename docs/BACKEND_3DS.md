@@ -60,6 +60,27 @@ data, code or executables. The adapter accepts `.3dsx` for homebrew but does
 not validate its code. Linux support is gated by OS, not a verified
 architecture/GPU compatibility list.
 
+### Linux lazy compilation and checkout paths
+
+The reviewed nathsou runtime embeds the CMake source path in its executable.
+It builds extra functions at runtime using an unquoted output path. When the
+Linux checkout path contains spaces, shell-sensitive characters or is too
+long for that runtime, DSN builds from a short private workspace under
+`~/.dualscreen-native/cache/nathsou/linux-<id>`. CLI users can set `--cache`
+to another short, space-free path. Use the same value for every operation.
+The workspace is keyed by source location and revision. Doctor and plan report
+the location without creating it. The first build fetches the exact local Git
+commit from the verified checkout into an empty directory, with no external
+remote configured. Untracked images, generated files and old CMake caches
+are not copied. Extracted data and build outputs in the new workspace require
+additional storage. Existing builds stay untouched. The new workspace links
+to the original save directory and any system_archives directory present at
+creation. Both source revisions are checked before use.
+
+After upgrading, rebuild once before running. A stale executable still contains
+the old path. Lazy compilation needs clang, even when a different C compiler
+can finish the initial build.
+
 ## Standalone image inspection (0.4.2-dev)
 
 ```sh

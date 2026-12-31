@@ -114,7 +114,7 @@ class Launcher:
 
     def _build(self):
         root = self.root
-        root.title("DualScreen Native — Launcher 0.5.1-dev")
+        root.title("DualScreen Native — Launcher 0.5.2-dev")
         root.configure(bg=BG)
         root.geometry("1160x780")
         root.minsize(1000, 700)
@@ -140,7 +140,7 @@ class Launcher:
         self.label(brand, "Launcher experimental • Nintendo 3DS", color=MUTED, bg=BG, size=10).pack(anchor="w")
         tag = tk.Frame(head, bg=BG)
         tag.pack(side="right")
-        self.label(tag, self.host + "  /  0.5.1-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
+        self.label(tag, self.host + "  /  0.5.2-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
         self.label(tag, "Execução local", color=MUTED, bg=BG, size=9).pack(anchor="e")
 
         main = tk.Frame(root, bg=BG, padx=24)
@@ -479,8 +479,7 @@ class Launcher:
                 ready=data.get("ready_for_attempt")
                 self.crypto_label.configure(fg=GREEN if ready else AMBER)
                 self.inspect_label.configure(fg=GREEN if ready else AMBER)
-                self.inspect_hint.set("Cabeçalho permite tentativa; não garante compatibilidade." if ready else
-                                      "Bloqueado: conteúdo criptografado. Nenhuma extração será iniciada.")
+                self.inspect_hint.set(core.inspection_message(data))
             else:
                 self.inspect_hint.set("Inspeção incompleta ou inválida; consulte o console.")
                 self.inspect_label.configure(fg=RED)

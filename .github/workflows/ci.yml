@@ -137,3 +137,44 @@ jobs:
           python3 tools/extract.py ../../homebrew/releases/probe-0.4.2/dsn_probe.3dsx data/dsnprobe --no-unpack
           sh tools/regen.sh data/dsnprobe dsnprobe
           test -s generated/dsnprobe/table.c
+  probe-linux-spaces:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      NINJA_JOBS: '3'
+    steps:
+      - name: Install Linux backend and Mesa headless dependencies
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends git ca-certificates python3 cmake ninja-build clang build-essential pkg-config libsdl3-dev libvulkan-dev mesa-vulkan-drivers libshaderc-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libcurl4-openssl-dev libavcodec-dev libavutil-dev libgl1-mesa-dri libegl-mesa0 fonts-dejavu-core
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nathsou/3dsrecomp
+          ref: 1649de2175fb5a83994917f8a9d78e44d27edbd9
+          path: upstream/linux
+          persist-credentials: false
+      - name: Build and run the original Probe from a checkout with spaces
+        shell: bash
+        env:
+          SDL_VIDEO_DRIVER: offscreen
+          SDL_AUDIO_DRIVER: dummy
+          RECOMP_FRAMES: '120'
+          RECOMP_DETERMINISTIC: '1'
+        run: |
+          set -eo pipefail
+          export HOME="$(mktemp -d)"
+          export XDG_RUNTIME_DIR="$HOME"
+          src="$HOME/Test projects with spaces/3dsrecomp-linux"
+          mkdir -p "$(dirname "$src")"
+          mv upstream/linux "$src"
+          python3 -m tools.probe_runner --offline --provider nathsou --checkout "$src" 2>&1 | tee "$HOME/test.log"
+          grep -F "DSN_PROBE START" "$HOME/test.log"
+          grep -F "[lazy] recompiling missing code" "$HOME/test.log"
+          test -n "$(find "$HOME/.dualscreen-native/cache" -name 'lazy_*.so' -print -quit)"
+          git -C "$src" diff --exit-code

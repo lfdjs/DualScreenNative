@@ -74,3 +74,30 @@ jobs:
           name: dsn-probe-3dsx
           path: homebrew/probe3ds/dsn_probe.3dsx
           if-no-files-found: error
+  launcher-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tk and virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk xvfb xauth scrot
+      - name: Exercise real launcher window and inspection
+        run: xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 -m tools.launcher --smoke-test --screenshot launcher-preview.png
+      - name: Upload launcher preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-preview-linux
+          path: launcher-preview.png
+          if-no-files-found: error
+  launcher-windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exercise real launcher window and inspection
+        run: python -m tools.launcher --smoke-test

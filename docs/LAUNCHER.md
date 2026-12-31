@@ -1,0 +1,83 @@
+# Launcher desktop — 0.5.0-dev
+
+Launcher experimental para configurar e operar o adaptador 3DS sem digitar
+comandos repetidamente. Interface em português; Python 3.10+ e Tkinter.
+Não incorpora o motor de renderização: ao executar um título, o backend
+continua responsável pela janela do jogo, áudio, entrada e layout das telas.
+
+## Ubuntu / Linux
+
+No checkout do DualScreenNative:
+
+```bash
+sudo apt install python3-tk
+python3 -m tools.launcher
+```
+
+O Tkinter não precisa de pip. Se já estiver disponível, não é preciso instalar
+outro pacote. O recompilador continua sendo uma dependência externa; o
+launcher não baixa nem modifica automaticamente o checkout do backend.
+
+O padrão Linux é `nathsou`, com a pasta irmã `../3dsrecomp-linux` calculada
+a partir do repositório, exatamente como nos comandos do adaptador.
+No Windows, a opção `ctrnative` exige o checkout e as ferramentas
+[documentadas aqui](BACKEND_3DS.md).
+
+## Windows
+
+Em um terminal PowerShell no checkout, use o Python oficial com Tcl/Tk:
+
+```powershell
+py -3 -m tools.launcher
+```
+
+Python de terceiros sem Tk não é suficiente. A interface não instala
+automaticamente o backend. Ainda não há instalador EXE, pacote .deb ou APK.
+
+## Fluxo
+
+1. Selecione o arquivo local autorizado (.3ds, .cci, .cxi, .cia ou .3dsx).
+   A inspeção de cabeçalho é automática e somente leitura.
+2. Confira formato, criptografia, tamanho e Program/Title ID, se disponível.
+   Ações de plan/build/run são bloqueadas para criptografia declarada ou
+   formatos não aceitos pelo provedor/sistema selecionado.
+3. Confira o checkout e escolha **Verificar ambiente** (doctor). O resultado
+   verifica apenas pré-requisitos básicos.
+4. **Planejar** imprime o comando preparado e os caminhos de saída. Não
+   executa o backend. **Recompilar** inicia o build. **Executar** solicita a
+   execução (no Linux é preciso ter concluído o build correspondente).
+   Cada ação chama o adaptador CLI existente, que volta a verificar cabeçalho,
+   checkout, host e demais condições aplicáveis. Não alteramos o runtime.
+5. Leia stdout/stderr no console. **Parar** solicita interrupção da árvore
+   do processo do launcher (POSIX: grupo de processos; Windows: taskkill).
+   Processos que se destacarem do grupo, ou processos externos, podem
+   precisar ser encerrados manualmente. Um build cancelado pode deixar cache
+   parcial; não há exclusão automática.
+6. **Exportar log** copia o log completo da última operação; limpar o
+   console não apaga o arquivo. Após o run, contadores de linhas lazy e FPS
+   observado do DSN Probe são mostrados quando disponíveis. Zero mensagens
+   lazy não prova cobertura AOT de 100%; nenhuma métrica de FPS é inventada.
+
+Os logs de cada operação ficam em `~/.dualscreen-native/logs`.
+Podem conter caminhos locais, IDs e saída do backend. Não são enviados
+automaticamente. **Salvar configuração** grava apenas os caminhos do backend
+em `~/.dualscreen-native/launcher.json`, sem guardar o arquivo escolhido.
+Não há solicitação de chaves, firmware ou material protegido.
+
+## Validação
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+xvfb-run -a python3 -m tools.launcher --smoke-test
+```
+
+O teste de interface executa o adaptador de inspeção em cabeçalhos mínimos
+originais sintéticos (não são homebrews executáveis). Confere a mudança de
+layout de provedores, seleção do arquivo e o bloqueio da criptografia. Testes
+de subprocesso cobrem logs, cancelamento e vetores de comando com espaços.
+O CI Windows testa a janela real; no Linux também produz uma captura da janela.
+Nenhum teste de interface comprova gameplay comercial ou compatibilidade GPU.
+
+Nintendo DS e Android continuam no roadmap. CIA e 3DSX estão habilitados
+somente para nathsou/Linux, conforme os limites do adaptador. Contadores
+exclusivos de instruções guest AOT ainda não estão disponíveis.

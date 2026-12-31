@@ -8,12 +8,14 @@ from pathlib import Path
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 from tools import launcher_support as core
+from tools import probe_runner as probe
 
 
 BG = "#101720"
@@ -40,6 +42,7 @@ class Launcher:
         self.host = platform.system()
         self.job = None
         self.operation = None
+        self.probe_stage = None
         self.inspection = None
         self.inspected_path = None
         self.latest_log = None
@@ -111,7 +114,7 @@ class Launcher:
 
     def _build(self):
         root = self.root
-        root.title("DualScreen Native — Launcher 0.5.0-dev")
+        root.title("DualScreen Native — Launcher 0.5.1-dev")
         root.configure(bg=BG)
         root.geometry("1160x780")
         root.minsize(1000, 700)
@@ -137,7 +140,7 @@ class Launcher:
         self.label(brand, "Launcher experimental • Nintendo 3DS", color=MUTED, bg=BG, size=10).pack(anchor="w")
         tag = tk.Frame(head, bg=BG)
         tag.pack(side="right")
-        self.label(tag, self.host + "  /  0.5.0-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
+        self.label(tag, self.host + "  /  0.5.1-dev", bg=BG, color=ACCENT, bold=True).pack(anchor="e")
         self.label(tag, "Execução local", color=MUTED, bg=BG, size=9).pack(anchor="e")
 
         main = tk.Frame(root, bg=BG, padx=24)
@@ -172,7 +175,9 @@ class Launcher:
         self.label(body, ".3ds  .cci  .cxi  .cia  .3dsx", color=MUTED, size=9).pack(anchor="w")
         self.button(body, "file", "Selecionar arquivo", self.choose_image, True).pack(fill="x", pady=(9, 7))
         self.button(body, "inspect", "Inspecionar cabeçalho", lambda: self.action("inspect")).pack(fill="x")
-        tk.Frame(body, height=1, bg=EDGE).pack(fill="x", pady=17)
+        self.button(body, "probe", "Baixar e testar homebrew",
+                    lambda: self.action("probe")).pack(fill="x", pady=(7,0))
+        tk.Frame(body, height=1, bg=EDGE).pack(fill="x", pady=13)
         self.section(body, "Backend e ferramentas").pack(anchor="w")
         self.label(body, "Provedor", color=MUTED, size=9).pack(anchor="w", pady=(10,4))
         self.provider = ttk.Combobox(body, textvariable=self.fields["provider"],
@@ -312,6 +317,9 @@ class Launcher:
 
     def _provider_changed(self,*_):
         provider=self.fields["provider"].get()
+        full_probe = self.host == "Linux" and provider == "nathsou"
+        self.buttons["probe"].configure(text="Baixar e testar homebrew" if full_probe else
+                                       "Baixar e inspecionar homebrew")
         self.host_hint.set("Linux • nathsou / 3dsrecomp" if provider=="nathsou" else "Windows • CTRNative")
         if self.host not in core.backend.PINS[provider]["hosts"]:
             self.host_hint.set(self.host_hint.get()+" — indisponível neste sistema")
@@ -332,7 +340,7 @@ class Launcher:
         allowed=allowed and self.inspected_path==self.image.get()
         for key in ("plan","build","run"):
             self.buttons[key].configure(state="normal" if allowed and not busy else "disabled")
-        for key in ("file","doctor","save"):
+        for key in ("file","probe","doctor","save"):
             self.buttons[key].configure(state="disabled" if busy else "normal")
         self.buttons["inspect"].configure(state="normal" if self.image.get() and not busy else "disabled")
         self.buttons["cancel"].configure(state="normal" if busy else "disabled")
@@ -351,7 +359,15 @@ class Launcher:
                 self.inspection,self.fields["provider"].get(),self.host):
             return
         try:
-            cmd=core.command_for(operation,self.image.get(),self.values(),self.host)
+            if operation=="probe":
+                self.probe_stage="fetch"
+                cmd=[sys.executable, "-u", "-m", "tools.probe_runner",
+                     "--state-dir", str(self.state_dir), "--provider", self.fields["provider"].get(),
+                     "--checkout", self.fields["checkout"].get().strip()]
+                if self.test:
+                    cmd.append("--offline")
+            else:
+                cmd=core.command_for(operation,self.image.get(),self.values(),self.host)
         except ValueError as exc:
             self.job_status.set("Configuração incompleta")
             self.job_detail.set(str(exc))
@@ -359,11 +375,11 @@ class Launcher:
         self.operation=operation
         self.last_result=None
         self.started=time.monotonic()
-        self.job_status.set({"inspect":"Inspecionando","doctor":"Verificando","plan":"Planejando",
+        self.job_status.set({"probe":"Preparando DSN Probe","inspect":"Inspecionando","doctor":"Verificando","plan":"Planejando",
                              "build":"Recompilando","run":"Executando"}[operation])
         self.status_label.configure(fg=ACCENT)
         self.job_detail.set("Processo em andamento; acompanhe o console.")
-        if operation=="run":
+        if operation in ("run","probe"):
             self.fps_value.set("—"); self.lazy_value.set("—")
         self._append("\n──── " + self.job_status.get() + " ────\n")
         self.job=core.Job(cmd,operation,self.state_dir/"logs").start()
@@ -386,7 +402,9 @@ class Launcher:
                 except queue.Empty: break
                 if kind=="line":
                     self._append(value)
-                    if self.operation=="run":
+                    if self.operation=="probe" and value.startswith("[probe/"):
+                        self._probe_update(value)
+                    if self.operation in ("run","probe"):
                         for match in core.metrics.PROBE.finditer(value):
                             self.fps_value.set(f"{int(match.group(1))/10:.1f}")
                 elif kind=="done":
@@ -398,6 +416,36 @@ class Launcher:
             self.root.after(60,self._poll)
         else:
             self.root.destroy()
+
+    def _probe_update(self, line):
+        phase=line.partition("]")[0][7:]
+        if phase not in probe.STAGES:
+            return
+        self.probe_stage=phase
+        self.job_status.set(probe.STAGES[phase])
+        if phase in ("doctor","inspect_only"):
+            # Bind only the known, verified DSN file, never a path printed by a subprocess.
+            path=probe.destination(self.state_dir)
+            try:
+                probe.read_verified(path)
+                info=core.backend.inspect_image(path)
+            except (OSError,ValueError,core.backend.BackendError) as exc:
+                self._append(f"Falha ao validar o DSN Probe • {exc}\n")
+                self.cancel()
+                return
+            self.image.set(str(path))
+            self.inspection=info
+            self.inspected_path=str(path)
+            self.format_value.set("3DSX")
+            self.crypto_value.set("Não se aplica")
+            self.crypto_label.configure(fg=GREEN)
+            self.size_value.set(f"{info['size_bytes']/1024:.1f} KiB")
+            self.program_value.set("—")
+            self.inspect_hint.set("DSN Probe original • SHA-256 conferido")
+            self.inspect_label.configure(fg=GREEN)
+            self.doctor_value.set("Verificando…" if phase=="doctor" else "Não verificado")
+        elif phase=="build":
+            self.doctor_value.set("Pré-requisitos básicos OK")
 
     def _completed(self,result):
         op=self.operation
@@ -442,7 +490,26 @@ class Launcher:
             data=result.json_output()
             self.doctor_value.set("Pré-requisitos básicos OK" if data and data.get("ready_for_attempt")
                                   else "Verificação não aprovada; consulte o console")
-        if op=="run":
+        if op=="probe":
+            phase=self.probe_stage
+            if phase=="doctor":
+                self.doctor_value.set("Verificação interrompida" if result.cancelled else
+                                      "Confira o backend e os pré-requisitos")
+            if result.cancelled:
+                detail="Teste interrompido."
+            elif result.returncode:
+                detail={"fetch":"Falha na obtenção do DSN Probe.",
+                        "inspect":"Inspeção do DSN Probe falhou.",
+                        "doctor":"Confira a pasta do backend e as dependências.",
+                        "build":"A recompilação falhou. A execução foi cancelada.",
+                        "run":"O processo de teste retornou um erro."}.get(phase,"Falha no teste.")
+                detail+=" Consulte o console."
+            elif phase=="inspect_only":
+                detail="Arquivo verificado. Para executar o 3DSX, use nathsou no Linux."
+            else:
+                detail="Processo encerrado. Confirme se houve imagem nas duas telas e áudio."
+            self.job_detail.set(f"{detail} • {result.elapsed:.1f} s")
+        if op=="run" or (op=="probe" and self.probe_stage=="run"):
             self.fps_value.set(f"{result.fps:.1f}" if result.fps is not None else "—")
             self.lazy_value.set(str(result.lazy_attempts))
             self._append("[launcher] Contadores observados no log: "
@@ -499,9 +566,32 @@ def smoke_test(root, screenshot=None):
         assert app.last_result and app.last_result.returncode==0, "inspection failed"
         assert app.format_value.get()=="3DSX" and app.inspection["ready_for_attempt"]
         assert app.buttons["build"].cget("state")==("normal" if app.host=="Linux" else "disabled")
+        # Use the same button and subprocess as a user, with offline retrieval.
+        # Stop at inspection here so the smoke test never starts a game.
+        app.fields["provider"].set("ctrnative")
+        app.buttons["probe"].invoke()
+        assert app.buttons["probe"].cget("state")=="disabled"
+        deadline=time.monotonic()+15
+        while app.job and time.monotonic()<deadline:
+            root.update(); time.sleep(0.02)
+        assert app.last_result and app.last_result.returncode==0
+        assert app.probe_stage=="inspect_only"
+        assert app.image.get()==str(probe.destination(app.state_dir))
+        probe.read_verified(Path(app.image.get()))
+        assert app.format_value.get()=="3DSX"
+        app.fields["provider"].set("nathsou")
         root.update()
         if screenshot:
             subprocess.run(["scrot","-o",str(screenshot)],check=True)
+        if app.host=="Linux":
+            app.fields["checkout"].set(str(Path(folder)/"absent checkout"))
+            app.buttons["probe"].invoke()
+            deadline=time.monotonic()+15
+            while app.job and time.monotonic()<deadline:
+                root.update(); time.sleep(0.02)
+            assert app.last_result and app.last_result.returncode==2
+            assert app.probe_stage=="doctor" and "tools/port.py" in app.last_result.output
+            assert "[probe/build]" not in app.last_result.output
         # Encrypted fixture must disable build/run.
         n=Path(folder)/"encrypted.3ds"
         raw=bytearray(1024); raw[0x100:0x104]=b"NCSD"
@@ -516,7 +606,7 @@ def smoke_test(root, screenshot=None):
         assert app.buttons["build"].cget("state")=="disabled"
         assert app.buttons["run"].cget("state")=="disabled"
         root.destroy()
-        print("GUI smoke test passed: 3DSX, NCSD encryption gate, provider layouts.")
+        print("GUI smoke test passed: 3DSX, Probe button, NCSD encryption gate, provider layouts.")
 
 
 def main():

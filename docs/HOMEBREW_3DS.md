@@ -6,6 +6,15 @@ game assets, copyrighted music or downloadable firmware. All geometry, UI,
 PICA shader and diagnostic sound are original. This is not yet a test of
 the standalone DSN ABI 6 runtime or a commercial compatibility claim.
 
+## One-click test
+
+Run `python3 -m tools.launcher` and click **Baixar e testar homebrew** on
+Linux/nathsou. The [launcher](LAUNCHER.md) fetches the original pinned
+3DSX without a GitHub login, verifies the bytes and falls back to the
+[versioned local copy](../homebrew/releases/probe-0.4.2/) if offline.
+The automatic test uses only that reviewed build. Select locally rebuilt
+variants manually via the normal file picker.
+
 ## Build the 3DSX
 
 Get the `dsn-probe-3dsx` artifact from the successful **Portable core** GitHub
@@ -25,8 +34,7 @@ docker run --rm -v "$PWD:/src" -w /src devkitpro/devkitarm:latest \
   make -C homebrew/probe3ds
 ```
 
-The output is `homebrew/probe3ds/dsn_probe.3dsx`. The 3DSX binary is intentionally
-ignored by Git; only original source is tracked. An optional local build needs
+The output is `homebrew/probe3ds/dsn_probe.3dsx`. Local build outputs are ignored by Git. The versioned release copy is tracked separately. An optional local build needs
 no proprietary input. CI uses the same toolchain image; its tag is not pinned.
 
 ## Linux native trial

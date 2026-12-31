@@ -101,3 +101,39 @@ jobs:
           python-version: "3.12"
       - name: Exercise real launcher window and inspection
         run: python -m tools.launcher --smoke-test
+  probe-distribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the pinned public Probe without credentials or cache
+        if: github.event_name == 'push' && github.repository == 'lfdjs/DualScreenNative'
+        run: |
+          python3 - <<'PY'
+          from tools import probe_runner as probe
+          import time
+          for attempt in range(3):
+              try:
+                  data = probe.download()
+                  assert data == probe.read_verified(probe.BUNDLED)
+                  print("Anonymous 3DSX download verified:", len(data), probe.SHA256)
+                  break
+              except (OSError, ValueError):
+                  if attempt == 2:
+                      raise
+                  time.sleep(8)
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: nathsou/3dsrecomp
+          ref: 1649de2175fb5a83994917f8a9d78e44d27edbd9
+          path: upstream/nathsou
+          persist-credentials: false
+      - name: Translate the original 3DSX to C with the actual pinned Linux backend
+        working-directory: upstream/nathsou
+        run: |
+          python3 tools/extract.py ../../homebrew/releases/probe-0.4.2/dsn_probe.3dsx data/dsnprobe --no-unpack
+          sh tools/regen.sh data/dsnprobe dsnprobe
+          test -s generated/dsnprobe/table.c

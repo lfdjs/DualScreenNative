@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DualScreenNative VERSION 0.5.0 LANGUAGES CXX)
+project(DualScreenNative VERSION 0.5.1 LANGUAGES CXX)
 
 option(DSN_BUILD_CLI "Build inspection CLI" ON)
 option(DSN_BUILD_TESTS "Build synthetic fixture tests" ON)

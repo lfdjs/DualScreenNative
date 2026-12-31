@@ -1,4 +1,4 @@
-# Launcher desktop — 0.5.0-dev
+# Launcher desktop — 0.5.1-dev
 
 Launcher experimental para configurar e operar o adaptador 3DS sem digitar
 comandos repetidamente. Interface em português; Python 3.10+ e Tkinter.
@@ -33,6 +33,27 @@ py -3 -m tools.launcher
 
 Python de terceiros sem Tk não é suficiente. A interface não instala
 automaticamente o backend. Ainda não há instalador EXE, pacote .deb ou APK.
+
+## Teste do DSN Probe
+
+No Linux, confira a pasta de uma instalação confiável do backend nathsou
+e clique em **Baixar e testar homebrew**. O botão ignora qualquer jogo
+selecionado e usa exclusivamente o DSN Probe do projeto. Não é preciso
+baixar o ZIP de uma execução do Actions ou fazer login no GitHub.
+
+- A primeira tentativa usa o [3DSX público](https://raw.githubusercontent.com/lfdjs/DualScreenNative/74f741eba3bac6db6595baf6c639e368e84c847d/homebrew/releases/probe-0.4.2/dsn_probe.3dsx)
+  fixado em uma revisão. Sem rede, o launcher usa a cópia de
+  `homebrew/releases/probe-0.4.2/dsn_probe.3dsx` recebida com o Git.
+- O launcher valida tamanho, assinatura de formato e SHA-256. Ele reutiliza
+  o cache validado em `~/.dualscreen-native/homebrew/a9485e0e7352/dsn_probe.3dsx`.
+- O launcher inspeciona o arquivo e, com nathsou no Linux, executa doctor,
+  build e run em sequência. Se uma etapa falhar, o processo para e registra o
+  erro. **Parar** interrompe o teste. **Exportar log** salva o registro inteiro.
+- Se aparecer a janela do Probe, confira o cubo na tela superior e os dados na
+  inferior. Teste o mouse, a tecla X para áudio e Enter para sair. Uma saída
+  sem erro não comprova a renderização. Consulte o [guia](HOMEBREW_3DS.md).
+- No Windows ou com outro provedor, **Baixar e inspecionar homebrew** termina
+  após conferir o arquivo. O backend CTRNative atual não recebe 3DSX.
 
 ## Fluxo
 

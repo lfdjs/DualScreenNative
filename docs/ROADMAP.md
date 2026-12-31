@@ -1,6 +1,6 @@
 # Roadmap
 
-## Scope and current milestone (0.5.0-dev)
+## Scope and current milestone (0.5.1-dev)
 
 Official project targets: Linux x86-64, Windows x64 and Android ARM64.
 macOS is out of scope and is not part of the CI matrix or enabled adapters.
@@ -14,6 +14,8 @@ macOS is out of scope and is not part of the CI matrix or enabled adapters.
 - [x] Build pinned multi-jeux translator and generate native libraries from synthetic ARM.
 - [x] Implement guarded guest memory and ABI 6 dispatcher.
 - [x] Validate native dispatch, guest memory and stop reasons ([run 52663233082](https://github.com/lfdjs/DualScreenNative/actions/runs/52663233082)).
+
+- [x] One-click DSN Probe with verified download, offline copy and Linux doctor/build/run.
 
 ## Nintendo 3DS: five remaining milestones towards a first native game
 

@@ -11,6 +11,7 @@
 *.cxi
 *.cia
 *.3dsx
+!/homebrew/releases/probe-0.4.2/dsn_probe.3dsx
 *.rom
 *.sav
 *.bin
